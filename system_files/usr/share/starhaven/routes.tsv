@@ -38,7 +38,6 @@ claude-code	script	curl -fsSL https://claude.ai/install.sh | bash	claude
 opencode	script	curl -fsSL https://opencode.ai/install | bash	opencode
 
 # --- Gaming
-steam	flatpak	com.valvesoftware.Steam
 heroic-games-launcher-bin	flatpak	com.heroicgameslauncher.hgl
 epic-games-launcher-bin	flatpak	com.heroicgameslauncher.hgl
 lutris	flatpak	net.lutris.Lutris

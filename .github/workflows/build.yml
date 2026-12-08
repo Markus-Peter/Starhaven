@@ -196,6 +196,12 @@ jobs:
           if grep -q 'Copying blob' /tmp/sig-unsigned.txt; then echo "SIGCHECK unsigned: ACCEPTED"; else echo "SIGCHECK unsigned: rejected"; fi
           grep -i 'signature' /tmp/sig-unsigned.txt | head -3
           rm -rf /var/tmp/sig-signed /var/tmp/sig-unsigned
+          echo "--- stage 5"
+          pacman -Q steam visual-studio-code-bin libvirt virt-manager tailscale distrobox gamemode mangohud 2>&1 | tr '\n' ';'; echo
+          for u in libvirtd.socket tailscaled starhaven-groups starhaven-auto-update.timer; do echo "$u: $(systemctl is-enabled $u 2>&1) / $(systemctl is-active $u)"; done
+          echo "test user groups: $(id -nG starhaven)"
+          systemctl list-jobs --no-pager 2>&1 | head -10
+          systemctl list-timers starhaven-auto-update.timer --no-pager 2>&1 | sed -n 2p
           echo "--- test user setup"
           systemctl status starhaven-provision-test-user --no-pager -n 25 2>&1 | tail -30 || true
           ls -la /var/home/starhaven/.local/state/omarchy/done 2>&1 || true

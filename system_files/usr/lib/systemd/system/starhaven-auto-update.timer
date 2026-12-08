@@ -1,9 +1,9 @@
 [Unit]
-Description=Starhaven: check for updates every few hours
+Description=Starhaven: check for updates once a day
 
 [Timer]
 OnBootSec=15min
-OnUnitInactiveSec=6h
+OnUnitInactiveSec=24h
 RandomizedDelaySec=15min
 
 [Install]
