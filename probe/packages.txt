@@ -1,15 +1,9 @@
-gufw
-alacritty
-ghostty
-github-cli
-libyaml
-ttf-cascadia-mono-nerd
-ttf-meslo-nerd
-ttf-firacode-nerd
-ttf-victor-mono-nerd
-ttf-bitstream-vera-mono-nerd
-ttf-iosevka-nerd
-maplemono-nf-cn
-claude-desktop
-flatpak
-ufw
+steam lib32-mesa lib32-vulkan-radeon lib32-vulkan-intel gamemode lib32-gamemode mangohud lib32-mangohud gamescope
+visual-studio-code-bin code
+vulkan-tools nvtop onnxruntime onnxruntime-cpu python-onnxruntime llama.cpp llama.cpp-vulkan
+git-lfs shellcheck direnv strace glow just python-pip distrobox podman-compose podman-tui podman-docker
+virt-manager libvirt qemu-full qemu-desktop edk2-ovmf swtpm virt-viewer virt-install virtiofsd guestfs-tools libguestfs dnsmasq iptables-nft openbsd-netcat
+tailscale wireguard-tools networkmanager-openvpn networkmanager-openconnect clevis tpm2-tools
+hplip phodav spice-webdavd open-vm-tools
+gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav
+nautilus 1password nordvpn-bin sunshine handy

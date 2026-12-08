@@ -20,7 +20,7 @@ jobs:
             if awk -F'\t' -v i="$id" '$1==i{f=1} END{exit !f}' /tmp/apps.tsv; then echo "OK   $id"; else echo "MISS $id"; fi
           done < probe/flatpak-ids.txt
           echo "--- searches"
-          for q in chatgpt codex amp antigravity perplexity opencode ladybird brave grok hermes notion zed sublime "visual studio" claude ollama gufw bazaar; do
+          for q in steam; do
             echo "== $q"; grep -i -- "$q" /tmp/apps.tsv | head -6
           done
   packages:
@@ -38,3 +38,6 @@ jobs:
           for p in $(cat probe/packages.txt); do
             $P -Si "$p" 2>/dev/null | awk -F' *: ' -v p="$p" '/^Repository/{r=$2} /^Version/{v=$2} /^Installed Size/{s=$2} END{ if (r=="") print "MISS " p; else print "OK   " p " [" r " " v ", " s "]"}'
           done
+          echo "--- conflicts / providers"
+          $P -Sp --print-format '%n %v %r' iptables-nft dnsmasq qemu-full libvirt virt-manager 2>&1 | tail -20 || true
+          $P -Qi iptables 2>/dev/null | head -2 || true
