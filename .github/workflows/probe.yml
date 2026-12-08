@@ -36,8 +36,10 @@ jobs:
           mkdir -p /tmp/db; P="pacman --config /tmp/p.conf --dbpath /tmp/db --disable-sandbox"
           $P -Sy >/dev/null 2>&1
           for p in $(cat probe/packages.txt); do
-            $P -Si "$p" 2>/dev/null | awk -F' *: ' -v p="$p" '/^Repository/{r=$2} /^Version/{v=$2} /^Installed Size/{s=$2} END{ if (r=="") print "MISS " p; else print "OK   " p " [" r " " v ", " s "]"}'
+            $P -Si "$p" 2>/dev/null | awk -F' *: ' -v p="$p" '/^Repository/{r=$2} /^Version/{v=$2} /^Installed Size/{s=$2} END{ if (r=="") print "MISS " p; else print "OK   " p " [" r " " v ", " s "]"}' || true
           done
+          echo "--- searches"
+          for q in onnxruntime llama webdav spice-webdav; do echo "== $q"; $P -Ss "$q" 2>/dev/null | grep -v '^ ' | head -8 || true; done
           echo "--- conflicts / providers"
           $P -Sp --print-format '%n %v %r' iptables-nft dnsmasq qemu-full libvirt virt-manager 2>&1 | tail -20 || true
           $P -Qi iptables 2>/dev/null | head -2 || true
