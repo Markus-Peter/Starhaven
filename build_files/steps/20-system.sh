@@ -19,7 +19,8 @@ locale-gen
 locale -a | grep -qx 'de_AT.utf8'
 locale -a | grep -qx 'en_US.utf8'
 
-echo starhaven > /etc/hostname
+# Default hostname. /etc/hostname is bind-mounted during podman build (writes are lost),
+# so set systemd's fallback via os-release instead; an installer may still write /etc/hostname.
 
 # Home directories live in /var/home on bootc systems.
 sed -i 's|^HOME=.*|HOME=/var/home|' /etc/default/useradd
@@ -32,5 +33,6 @@ chmod 0440 /etc/sudoers.d/10-wheel
 # Name the system in os-release. NAME/ID stay "Arch Linux"/"arch" so tools keep working.
 # /etc/os-release may be its own file on Arch; make it the usual link to /usr/lib/os-release.
 sed -i --follow-symlinks 's/^PRETTY_NAME=.*/PRETTY_NAME="Starhaven (prototype, based on Arch Linux)"/' /usr/lib/os-release
+grep -q '^DEFAULT_HOSTNAME=' /usr/lib/os-release || echo 'DEFAULT_HOSTNAME=starhaven' >> /usr/lib/os-release
 ln -sfn ../usr/lib/os-release /etc/os-release
 grep -q '^PRETTY_NAME="Starhaven' /etc/os-release
