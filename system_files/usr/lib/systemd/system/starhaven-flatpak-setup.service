@@ -1,0 +1,17 @@
+# Installs Bazaar (the app store) system-wide from Flathub once, when the
+# machine is online. Retries every few minutes until it has worked.
+[Unit]
+Description=Starhaven: install the app store (Bazaar) from Flathub
+ConditionPathExists=!/var/lib/starhaven/flatpak-setup.done
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/starhaven/flatpak-setup
+Restart=on-failure
+RestartSec=5min
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

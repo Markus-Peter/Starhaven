@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# See starhaven-flatpak-setup.service.
+set -euo pipefail
+source /usr/lib/starhaven/pkg.sh
+
+# NetworkManager-wait-online is masked (fast boot), so wait for the network here.
+for _ in $(seq 1 60); do
+    curl -fsS -o /dev/null -m 10 https://dl.flathub.org/repo/summary.idx && break
+    sleep 10
+done
+
+starhaven_flatpak_installed "${STARHAVEN_STORE_ID}" ||
+    flatpak install --system --noninteractive -y flathub "${STARHAVEN_STORE_ID}"
+
+install -d /var/lib/starhaven
+touch /var/lib/starhaven/flatpak-setup.done

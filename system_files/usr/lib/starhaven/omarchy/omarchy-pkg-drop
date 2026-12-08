@@ -1,0 +1,24 @@
+#!/bin/bash
+# omarchy:summary=Remove the named packages if they're installed: Flatpaks are uninstalled, image packages stay (Starhaven)
+# omarchy:args=<packages...>
+# Starhaven replacement (/usr/lib/starhaven/omarchy).
+source /usr/lib/starhaven/pkg.sh
+status=0
+for pkg in "$@"; do
+  if pacman -Q -- "$pkg" &>/dev/null; then
+    echo "'$pkg' is part of the Starhaven system image and cannot be removed here." >&2
+    status=1
+  elif starhaven_route "$pkg"; then
+    case $ROUTE in
+      flatpak)
+        if starhaven_flatpak_installed "$TARGET"; then
+          echo "Removing ${TARGET}..."
+          flatpak uninstall --system --noninteractive -y "$TARGET" || status=1
+        fi
+        ;;
+      nerdfont) rm -rf "$HOME/.local/share/fonts/nerd-$TARGET" && fc-cache -f >/dev/null ;;
+      script) echo "'$pkg' was installed into your home folder; remove it with its own uninstaller." >&2 ;;
+    esac
+  fi
+done
+exit "$status"

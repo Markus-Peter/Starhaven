@@ -1,0 +1,31 @@
+#!/bin/bash
+# omarchy:summary=Update Starhaven: the system image (bootc) and Flatpak apps
+# omarchy:alias=omarchy up
+# omarchy:examples=omarchy update
+# omarchy:requires-sudo=true
+# Starhaven replacement (/usr/lib/starhaven/omarchy). The system is one image:
+# Omarchy, Hyprland and every system package update together with it.
+set -uo pipefail
+
+bold() { printf '\e[1m%s\e[0m\n' "$*"; }
+
+bold "System image"
+sudo bootc upgrade
+image_status=$?
+
+echo
+bold "Flatpak apps"
+flatpak update --system --noninteractive -y || true
+flatpak update --user --noninteractive -y 2>/dev/null || true
+
+echo
+if (( image_status != 0 )); then
+  echo "The system image could not be updated (see above). Your current system is unchanged."
+elif sudo bootc status --format=json 2>/dev/null | jq -e '.status.staged != null' >/dev/null 2>&1; then
+  bold "A new system image is ready and starts with the next boot."
+  echo "If anything is wrong with it: sudo bootc rollback, then reboot."
+  read -r -p "Reboot now? [y/N] " answer
+  [[ $answer == [yYjJ]* ]] && systemctl reboot
+else
+  echo "The system image is up to date."
+fi

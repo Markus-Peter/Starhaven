@@ -1,0 +1,14 @@
+# For the automatic VM boot test only: with the kernel argument starhaven.ci-ssh
+# the firewall lets SSH in, so the test can log in. Never active otherwise.
+[Unit]
+Description=Starhaven: open SSH in the firewall for the CI boot test
+ConditionKernelCommandLine=starhaven.ci-ssh
+After=ufw.service
+Before=sshd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ufw allow 22/tcp
+
+[Install]
+WantedBy=multi-user.target

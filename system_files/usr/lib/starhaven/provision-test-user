@@ -28,11 +28,20 @@ if [[ ! -e ${home}/.config/omarchy ]]; then
     as_user cp -a --update=none /etc/skel/. "${home}/"
 fi
 
-as_user /usr/share/omarchy/bin/omarchy-provision-user --force --first-install
-status=$?
+status=0
+if [[ ! -f ${home}/.local/state/omarchy/done/finalize-user ]]; then
+    as_user /usr/share/omarchy/bin/omarchy-provision-user --force --first-install
+    status=$?
+fi
+
+# Branding of this image (also for homes set up by an earlier build).
+as_user install -d "${home}/.config/omarchy/branding"
+as_user cp -f /etc/skel/.config/omarchy/branding/about.txt /etc/skel/.config/omarchy/branding/screensaver.txt \
+    "${home}/.config/omarchy/branding/"
 
 # Chromium is the browser on this image; Omarchy's setup names google-chrome.
 as_user env XDG_CURRENT_DESKTOP= xdg-mime default chromium.desktop \
     text/html x-scheme-handler/http x-scheme-handler/https x-scheme-handler/about x-scheme-handler/unknown
 
+(( status == 0 )) && as_user install -D -m 0644 /dev/null "${home}/.local/state/starhaven/setup-2"
 exit "${status}"

@@ -1,0 +1,7 @@
+#!/bin/bash
+# omarchy:summary=Open the app store (Bazaar, Flathub) to install apps (Starhaven)
+# Starhaven replacement (/usr/lib/starhaven/omarchy): opens Bazaar instead of a pacman picker.
+source /usr/lib/starhaven/pkg.sh
+echo "Opening Bazaar (Flathub)..."
+starhaven_store || { echo "Could not start Bazaar." >&2; read -rsn1 -p "Press any key to close."; exit 1; }
+sleep 1

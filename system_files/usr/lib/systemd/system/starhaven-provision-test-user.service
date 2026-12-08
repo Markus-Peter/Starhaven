@@ -4,7 +4,7 @@
 # setup does for the account it creates.
 [Unit]
 Description=Starhaven prototype: Omarchy setup for the test user
-ConditionPathExists=!/var/home/starhaven/.local/state/omarchy/done/finalize-user
+ConditionPathExists=!/var/home/starhaven/.local/state/starhaven/setup-2
 After=systemd-tmpfiles-setup.service systemd-sysusers.service local-fs.target
 Before=greetd.service
 

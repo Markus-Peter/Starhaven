@@ -1,0 +1,9 @@
+#!/bin/bash
+# omarchy:summary=Returns true if all of the named packages are installed (in the image, or via their Starhaven route).
+# omarchy:args=<packages...>
+# Starhaven replacement (/usr/lib/starhaven/omarchy).
+source /usr/lib/starhaven/pkg.sh
+for pkg in "$@"; do
+  starhaven_present "$pkg" || exit 1
+done
+exit 0

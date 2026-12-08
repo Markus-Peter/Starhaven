@@ -1,0 +1,12 @@
+# Writes the booted image's status where the desktop can read it without root
+# (Omarchy's update indicator, omarchy-update-available).
+[Unit]
+Description=Starhaven: record the booted system image
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/bash -c 'install -d -m 0755 /run/starhaven; bootc status --format=json > /run/starhaven/bootc-status.json; chmod 0644 /run/starhaven/bootc-status.json'
+
+[Install]
+WantedBy=multi-user.target

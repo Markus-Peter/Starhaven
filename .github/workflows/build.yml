@@ -116,6 +116,19 @@ jobs:
           echo "themes: $(ls /usr/share/omarchy/themes | tr '\n' ' ')"
           echo "boot backend: $(omarchy-boot-backend 2>&1)"
           echo "flatpak remotes file: $(ls /etc/flatpak/remotes.d 2>&1)"
+          echo "--- stage 4b"
+          ufw status verbose 2>&1 | head -12
+          for u in ufw starhaven-flatpak-setup starhaven-image-status starhaven-ci-ssh; do echo "$u: $(systemctl is-active $u) / $(systemctl is-enabled $u 2>&1)"; done
+          ls -la /run/starhaven/ 2>&1
+          sudo -u starhaven omarchy-update-available; echo "update-available exit: $?"
+          for p in chromium claude-desktop signal-desktop bitwarden-cli ttf-iosevka-nerd does-not-exist; do sudo -u starhaven omarchy-pkg-present "$p" && echo "present: $p" || echo "missing: $p"; done
+          sudo -u starhaven omarchy-pkg-add does-not-exist; echo "pkg-add unknown exit: $?"
+          grep -c 'M30 30h' /usr/share/omarchy/default/splash/ui/Logo.qml
+          grep -n '"update.omarchy"' $(find /usr/share/omarchy -name omarchy-menu.jsonc -path '*default/omarchy/*') | cut -c1-120
+          ls /usr/share/omarchy/themes/tokyo-night/backgrounds
+          ls -la /var/home/starhaven/.config/omarchy/branding /var/home/starhaven/.local/state/starhaven 2>&1
+          flatpak list --system --app 2>&1 | head
+          journalctl -b -u starhaven-flatpak-setup --no-pager -o cat 2>&1 | tail -8
           echo "--- test user setup"
           systemctl status starhaven-provision-test-user --no-pager -n 25 2>&1 | tail -30 || true
           ls -la /var/home/starhaven/.local/state/omarchy/done 2>&1 || true
@@ -128,7 +141,7 @@ jobs:
           REPORT
           # The report travels as one argument; give first-boot setup a moment first.
           b64=$(base64 -w0 /tmp/report.sh)
-          out=$(bcvk ephemeral run-ssh "${IMAGE}:${GITHUB_SHA}" -- "sleep 45; echo ${b64} | base64 -d | bash 2>&1") || {
+          out=$(bcvk ephemeral run-ssh --karg starhaven.ci-ssh "${IMAGE}:${GITHUB_SHA}" -- "sleep 45; echo ${b64} | base64 -d | bash 2>&1") || {
             printf '%s\n' "${out:-}"
             echo "FAIL: could not boot or reach the VM" >&2
             exit 1

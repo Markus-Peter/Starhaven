@@ -23,3 +23,11 @@ flatpak
 # VM guest tools (testing in virt-manager)
 qemu-guest-agent
 spice-vdagent
+
+# stage 4b
+claude-desktop         # Claude Desktop in the image, as in Valhalla
+github-cli
+alacritty
+ghostty
+gufw                   # firewall GUI for ufw
+libyaml                # Ruby (Install > Development > Ruby on Rails)

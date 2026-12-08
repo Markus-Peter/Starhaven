@@ -1,0 +1,8 @@
+#!/bin/bash
+# omarchy:summary=Release channels (Starhaven: not used; the system follows its image)
+# omarchy:args=<channel>
+# omarchy:hidden=true
+# Starhaven replacement (/usr/lib/starhaven/omarchy).
+echo "Starhaven follows its system image; Omarchy's release channels do not apply."
+echo "The image is ghcr.io/markus-peter/starhaven (see: sudo bootc status)."
+read -rsn1 -p "Press any key to close."

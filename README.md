@@ -3,7 +3,7 @@
 An immutable Arch Linux image (bootc) with the Omarchy desktop (Hyprland).
 Sibling of the Fedora Atomic KDE image Gladsheim.
 
-> **Prototype, stage 4.** Contains a test user `starhaven` / `starhaven`
+> **Prototype, stage 4b.** Contains a test user `starhaven` / `starhaven`
 > (SSH is key-only). Do not install on real hardware yet.
 
 ## Stages
@@ -13,8 +13,8 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 | 1 | Minimal Arch bootc image boots in a VM; `bootc upgrade` / `rollback` work | done |
 | 2 | CI publishes to GHCR (rechunked), `bootc switch` from the registry | done |
 | 3 | Plain Hyprland, login, PipeWire, NetworkManager | done |
-| 4 | Omarchy (pinned) as the desktop, one Omarchy theme, Flathub | in progress |
-| 4b | Omarchy's update/package commands made image-aware, firewall, own themes from `Markus-Peter/themes` | - |
+| 4 | Omarchy (pinned) as the desktop, one Omarchy theme, Flathub | done |
+| 4b | Omarchy's update/package commands made image-aware, Bazaar, firewall (ufw + gufw), placeholder branding | in progress |
 | 5 | Software lists per spin, TUXEDO drivers | - |
 | 6 | Installer ISO, first-boot user setup instead of the test user | - |
 
@@ -46,8 +46,15 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 - **Themes:** only Tokyo Night of Omarchy's themes is kept.
 - **Flatpak:** Flathub is the system-wide source (`/etc/flatpak/remotes.d`).
 
-Not adapted yet: Omarchy's `Update` and package install menus still call pacman, which
-cannot change a read-only system. Use `sudo bootc upgrade`.
+- **Omarchy on a read-only system:** its package and update commands are replaced
+  (`system_files/usr/lib/starhaven/omarchy`, originals kept in `/usr/lib/starhaven/omarchy-original`).
+  Update = `bootc upgrade` + `flatpak update`. Install > Package opens **Bazaar** (Flathub,
+  installed at first boot). Other installs follow `/usr/share/starhaven/routes.tsv`:
+  Flathub, the official installer into the home folder, or Nerd Fonts into the home folder;
+  anything else gets a notice instead of a pacman error. Menu changes: `build_files/menu-patch.json`.
+- **Firewall:** ufw on (incoming closed), GUI: gufw.
+- **Branding:** placeholder Starhaven wordmark and star (`tools/branding.py` → `build_files/branding`)
+  on the login screen, bar, About, screensaver and shutdown icon. Omarchy-branded wallpapers removed.
 
 ## Test in a VM
 

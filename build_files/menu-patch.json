@@ -1,0 +1,8 @@
+{
+  "update.omarchy": {"label": "System", "icon": "", "iconFont": null},
+  "update.channel": {"when": "false"},
+  "appearance.branding": {"icon": "", "iconFont": null},
+  "install.package": {"label": "Apps (Bazaar)"},
+  "remove.package": {"label": "Apps (Bazaar)"},
+  "install.aur": {"label": "AUR (not available)"}
+}
