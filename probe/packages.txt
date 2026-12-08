@@ -1,0 +1,15 @@
+gufw
+alacritty
+ghostty
+github-cli
+libyaml
+ttf-cascadia-mono-nerd
+ttf-meslo-nerd
+ttf-firacode-nerd
+ttf-victor-mono-nerd
+ttf-bitstream-vera-mono-nerd
+ttf-iosevka-nerd
+maplemono-nf-cn
+claude-desktop
+flatpak
+ufw

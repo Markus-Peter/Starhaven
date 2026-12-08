@@ -1,32 +1,40 @@
-name: Probe image boot
-# Boots an already published image and reports on first-boot setup. Not an image build.
+name: Probe Flathub IDs and packages
+# Read-only checks. Not an image build.
 on:
   push:
     branches: [probe]
-
-env:
-  IMAGE: ghcr.io/markus-peter/starhaven:340f51c
-
 jobs:
-  boot:
+  flathub:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Free up disk space
-        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
-        with:
-          skip-if-available: "40"
-      - name: Set up bootc tooling
-        uses: bootc-dev/actions/bootc-ubuntu-setup@main
-        with:
-          libvirt: "true"
-      - name: Boot and report
+      - uses: actions/checkout@v4
+      - name: Flathub
         run: |
-          set -uo pipefail
-          tag=$(git ls-remote https://github.com/Markus-Peter/Starhaven refs/heads/main | cut -f1)
-          img="ghcr.io/markus-peter/starhaven:${tag}"
-          podman pull -q "${img}"
-          b64=$(base64 -w0 probe/report.sh)
-          bcvk ephemeral run-ssh "${img}" -- "echo ${b64} | base64 -d | bash 2>&1"
+          sudo apt-get update -qq && sudo apt-get install -y -qq flatpak >/dev/null
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak remote-ls --user flathub --app --columns=application,name > /tmp/apps.tsv
+          wc -l /tmp/apps.tsv
+          while read -r id; do
+            [ -z "$id" ] && continue
+            if awk -F'\t' -v i="$id" '$1==i{f=1} END{exit !f}' /tmp/apps.tsv; then echo "OK   $id"; else echo "MISS $id"; fi
+          done < probe/flatpak-ids.txt
+          echo "--- searches"
+          for q in chatgpt codex amp antigravity perplexity opencode ladybird brave grok hermes notion zed sublime "visual studio" claude ollama gufw bazaar; do
+            echo "== $q"; grep -i -- "$q" /tmp/apps.tsv | head -6
+          done
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: docker.io/archlinux/archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        shell: bash
+        run: |
+          { printf '[options]\nArchitecture = x86_64\nSigLevel = Never\n'; grep -v '^SigLevel' probe/repos.conf; } > /tmp/p.conf
+          mkdir -p /tmp/db; P="pacman --config /tmp/p.conf --dbpath /tmp/db --disable-sandbox"
+          $P -Sy >/dev/null 2>&1
+          for p in $(cat probe/packages.txt); do
+            $P -Si "$p" 2>/dev/null | awk -F' *: ' -v p="$p" '/^Repository/{r=$2} /^Version/{v=$2} /^Installed Size/{s=$2} END{ if (r=="") print "MISS " p; else print "OK   " p " [" r " " v ", " s "]"}'
+          done
