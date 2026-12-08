@@ -1,0 +1,137 @@
+name: Build Starhaven
+
+# build      : podman build (bootc compiled from source, ~20-30 min), push to GHCR on main
+# boot-test  : boot the pushed image in an ephemeral VM (bcvk), fail on failed systemd units
+# disk-image : bootc install to-disk -> compressed qcow2 as a workflow artifact (7 days)
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/markus-peter/starhaven
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Free up disk space
+        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
+        with:
+          skip-if-available: "30"
+
+      - name: Build image
+        run: sudo podman build --pull=newer -t localhost/starhaven:latest .
+
+      - name: Push to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "${GITHUB_TOKEN}" | sudo podman login -u "${{ github.actor }}" --password-stdin ghcr.io
+          for tag in latest "${GITHUB_SHA}"; do
+            sudo podman push localhost/starhaven:latest "${IMAGE}:${tag}"
+          done
+
+      - name: Disk usage
+        if: always()
+        run: df -h
+
+  boot-test:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Set up bootc tooling (podman, bcvk, libvirt)
+        uses: bootc-dev/actions/bootc-ubuntu-setup@main
+        with:
+          libvirt: "true"
+
+      - name: Pull image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${GITHUB_TOKEN}" | podman login -u "${{ github.actor }}" --password-stdin ghcr.io
+          podman pull "${IMAGE}:${GITHUB_SHA}"
+
+      - name: Boot in a VM, check failed units, bootc status
+        run: |
+          set -euo pipefail
+          out=$(bcvk ephemeral run-ssh "${IMAGE}:${GITHUB_SHA}" -- \
+            'cat /etc/os-release | grep PRETTY; uname -r; echo "--- failed units:"; systemctl --failed --no-pager --no-legend; echo "--- end"')
+          printf '%s\n' "${out}"
+          failed=$(printf '%s\n' "${out}" | sed -n '/--- failed units:/,/--- end/p' | sed '1d;$d')
+          if [ -n "${failed}" ]; then
+            echo "FAIL: failed systemd units" >&2
+            exit 1
+          fi
+          echo "OK: booted, no failed units"
+
+  disk-image:
+    needs: boot-test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Free up disk space
+        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
+        with:
+          skip-if-available: "40"
+
+      - name: Install qemu-img
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-utils
+
+      - name: Pull image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${GITHUB_TOKEN}" | sudo podman login -u "${{ github.actor }}" --password-stdin ghcr.io
+          sudo podman pull "${IMAGE}:${GITHUB_SHA}"
+
+      - name: bootc install to-disk (UEFI, systemd-boot, composefs)
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          fallocate -l 20G output/disk.raw
+          sudo podman run --rm --privileged --pid=host \
+            -v /var/lib/containers:/var/lib/containers \
+            -v /dev:/dev \
+            -v "$PWD/output:/data" \
+            "${IMAGE}:${GITHUB_SHA}" \
+            bootc install to-disk --composefs-backend --via-loopback /data/disk.raw \
+              --filesystem ext4 --wipe --bootloader systemd
+
+      - name: Convert to compressed qcow2
+        run: |
+          sudo qemu-img convert -c -p -O qcow2 output/disk.raw output/starhaven.qcow2
+          sudo rm output/disk.raw
+          ls -lh output
+
+      - name: Upload disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: starhaven-qcow2-${{ github.sha }}
+          path: output/starhaven.qcow2
+          retention-days: 7
+          compression-level: 0
