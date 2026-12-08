@@ -9,6 +9,9 @@ rm -rf /boot /home /root /usr/local /srv /opt /mnt /var \
 
 mkdir -p /sysroot /boot /usr/lib/ostree /var
 
+# /run is runtime-only; drop what package hooks left there (mounts may refuse, that's fine).
+find /run -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+
 ln -sT sysroot/ostree /ostree
 ln -sT var/roothome /root
 ln -sT var/srv /srv

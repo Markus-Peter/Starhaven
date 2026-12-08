@@ -25,4 +25,7 @@ echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
 chmod 0440 /etc/sudoers.d/10-wheel
 
 # Name the system in os-release. NAME/ID stay "Arch Linux"/"arch" so tools keep working.
-sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Starhaven (prototype, based on Arch Linux)"/' /usr/lib/os-release
+# /etc/os-release may be its own file on Arch; make it the usual link to /usr/lib/os-release.
+sed -i --follow-symlinks 's/^PRETTY_NAME=.*/PRETTY_NAME="Starhaven (prototype, based on Arch Linux)"/' /usr/lib/os-release
+ln -sfn ../usr/lib/os-release /etc/os-release
+grep -q '^PRETTY_NAME="Starhaven' /etc/os-release
