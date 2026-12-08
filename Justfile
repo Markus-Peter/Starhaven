@@ -20,8 +20,10 @@ disk:
     qemu-img convert -O qcow2 output/disk.raw output/starhaven.qcow2
     rm output/disk.raw
 
-# Import a qcow2 (default: output/starhaven.qcow2) as a UEFI VM in virt-manager
+# Import a qcow2 (UEFI without Secure Boot, no 3D) (default: output/starhaven.qcow2) as a UEFI VM in virt-manager
 vm disk="output/starhaven.qcow2":
     virt-install --connect qemu:///system --name starhaven-proto --memory 4096 --vcpus 4 \
-        --disk "path=$(realpath {{ disk }}),bus=virtio" --import --boot uefi \
+        --disk "path=$(realpath {{ disk }}),bus=virtio" --import \
+        --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no,firmware.feature1.name=enrolled-keys,firmware.feature1.enabled=no \
+        --graphics spice,gl.enable=no --video virtio \
         --os-variant archlinux --network default --noautoconsole

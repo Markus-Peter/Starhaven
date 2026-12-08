@@ -36,10 +36,17 @@ Arch has no SELinux, so bootc is built without it. Bootloader: systemd-boot (UEF
 ## Test in a VM
 
 1. Download the `starhaven-qcow2-<sha>` artifact from the latest successful run
-   (Actions → Build Starhaven → run → Artifacts) and unzip it.
+   (Actions → Build Starhaven → run → Artifacts) and unzip it (it unpacks into a folder).
    Or build locally: `just build && just disk`.
-2. `just vm path/to/starhaven.qcow2`, or in virt-manager: *Import existing disk image*,
-   OS "Arch Linux", **Firmware: UEFI** (Customize before install → Overview).
+2. Copy the disk where libvirt can read it and create the VM:
+   ```bash
+   sudo cp path/to/starhaven.qcow2 /var/lib/libvirt/images/
+   just vm /var/lib/libvirt/images/starhaven.qcow2
+   ```
+   Then open `starhaven-proto` in virt-manager.
+   - **Secure Boot must be off**: systemd-boot is not signed yet. `virt-install --boot uefi`
+     alone picks the Secure Boot firmware on Fedora hosts ("Access Denied").
+   - **No 3D/OpenGL**: not needed for a console system; Spice + OpenGL froze the host once.
 3. Log in on the console as `starhaven` / `starhaven`.
 4. Check:
    ```bash
@@ -49,8 +56,8 @@ Arch has no SELinux, so bootc is built without it. Bootloader: systemd-boot (UEF
    ```
 5. Update and roll back (after a newer build is on GHCR):
    ```bash
-   sudo bootc switch ghcr.io/markus-peter/starhaven:latest   # once, the disk was installed from a pinned sha
-   sudo bootc upgrade && sudo systemctl reboot
+   sudo bootc switch ghcr.io/markus-peter/starhaven:latest   # once: the disk is installed from a fixed sha
+   sudo systemctl reboot
    sudo bootc rollback && sudo systemctl reboot
    ```
 

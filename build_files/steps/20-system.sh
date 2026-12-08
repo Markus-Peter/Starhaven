@@ -15,6 +15,11 @@ ln -sf /usr/share/zoneinfo/Europe/Vienna /etc/localtime
 # Locale: English UI with Austrian formats; German keyboard on the console.
 sed -i -e 's/^#\(en_US.UTF-8 UTF-8\)/\1/' -e 's/^#\(de_AT.UTF-8 UTF-8\)/\1/' /etc/locale.gen
 locale-gen
+# locale-gen only prints an error for missing definitions; fail the build instead.
+locale -a | grep -qx 'de_AT.utf8'
+locale -a | grep -qx 'en_US.utf8'
+
+echo starhaven > /etc/hostname
 
 # Home directories live in /var/home on bootc systems.
 sed -i 's|^HOME=.*|HOME=/var/home|' /etc/default/useradd

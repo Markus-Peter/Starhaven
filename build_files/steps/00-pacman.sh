@@ -11,4 +11,9 @@ sed -i -e "/= *\/var/ s/^#//" \
        -e "s@= */var@= /usr/lib/sysimage@g" \
        -e "/DownloadUser/d" /etc/pacman.conf
 
+# The Arch container image strips locales, man pages etc. (NoExtract). A full OS needs them.
+sed -i '/^[[:space:]]*NoExtract[[:space:]]*=/d' /etc/pacman.conf
+
 pacman -Syu --noconfirm
+# Restore the locale definitions that NoExtract removed from glibc.
+pacman -S --noconfirm glibc
