@@ -1,0 +1,17 @@
+name: Probe Omarchy stable packages
+# Read-only inspection of what Omarchy's stable channel ships. Not an image build.
+on:
+  push:
+    branches: [probe]
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: docker.io/archlinux/archlinux:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Inspect
+        shell: bash
+        run: bash probe/probe.sh
