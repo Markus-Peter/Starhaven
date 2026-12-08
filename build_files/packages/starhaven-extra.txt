@@ -1,0 +1,25 @@
+# Installed on top of Omarchy's list.
+
+# boot integration: the systemd-boot flavour of Omarchy's boot meta package
+# (keeps Limine and its pacman hooks out; bootc owns the boot loader)
+omarchy-boot-systemd
+
+# browser instead of google-chrome
+chromium
+
+# audio compatibility layers
+pipewire-pulse
+pipewire-alsa
+pipewire-jack
+
+# graphics (AMD/Intel; NVIDIA comes with the hardware spins)
+mesa
+vulkan-radeon
+vulkan-intel
+
+# apps from Flathub
+flatpak
+
+# VM guest tools (testing in virt-manager)
+qemu-guest-agent
+spice-vdagent

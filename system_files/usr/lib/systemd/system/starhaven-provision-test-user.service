@@ -1,0 +1,17 @@
+# PROTOTYPE ONLY: the image has a ready-made test user instead of an installer
+# or a first-boot setup. This fills its home from /etc/skel and runs Omarchy's
+# per-user setup once, before the login screen, the way Omarchy's own first-boot
+# setup does for the account it creates.
+[Unit]
+Description=Starhaven prototype: Omarchy setup for the test user
+ConditionPathExists=!/var/home/starhaven/.local/state/omarchy/done/finalize-user
+After=systemd-tmpfiles-setup.service systemd-sysusers.service local-fs.target
+Before=greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/lib/starhaven/provision-test-user
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
