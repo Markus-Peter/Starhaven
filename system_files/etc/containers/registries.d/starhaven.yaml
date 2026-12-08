@@ -1,0 +1,5 @@
+# Starhaven images are signed with cosign; the signatures live next to the
+# image in the registry (sha256-<digest>.sig). Checked by /etc/containers/policy.json.
+docker:
+  ghcr.io/markus-peter/starhaven:
+    use-sigstore-attachments: true

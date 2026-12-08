@@ -1,0 +1,10 @@
+[Unit]
+Description=Starhaven: check for updates every few hours
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

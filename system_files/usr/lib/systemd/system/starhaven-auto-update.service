@@ -1,0 +1,10 @@
+[Unit]
+Description=Starhaven: download system and Flatpak updates (applied at the next reboot)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/starhaven/auto-update
+Nice=10
+IOSchedulingClass=idle

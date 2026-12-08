@@ -7,6 +7,10 @@ status=/run/starhaven/bootc-status.json
 ref=$(jq -r '.status.booted.image.image.image // empty' "$status" 2>/dev/null)
 booted=$(jq -r '.status.booted.image.imageDigest // empty' "$status" 2>/dev/null)
 staged=$(jq -r '.status.staged.image.imageDigest // empty' "$status" 2>/dev/null)
+if [[ -n $staged && $staged != "$booted" ]]; then
+  echo "starhaven update downloaded, starts with the next reboot"
+  exit 0
+fi
 if [[ -n $ref && -n $booted ]]; then
   remote=$(timeout 30 skopeo inspect --no-tags --format '{{.Digest}}' "docker://$ref" 2>/dev/null)
   if [[ -n $remote && $remote != "$booted" && $remote != "$staged" ]]; then

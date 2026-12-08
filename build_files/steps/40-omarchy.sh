@@ -107,6 +107,14 @@ for unit in cups.socket cups.path avahi-daemon.service power-profiles-daemon.ser
 done
 systemctl mask NetworkManager-wait-online.service
 
+# Valhalla lesson: without Omarchy's screensaver the desktop froze at idle.
+pacman -Q omarchy-screensaver
+launcher=/usr/bin/omarchy-launch-screensaver
+[[ -f ${launcher} ]] || launcher=/usr/share/omarchy/bin/omarchy-launch-screensaver
+saver=$(sed -n 's/^exec \([^ ]*\) .*/\1/p' "${launcher}")
+test -n "${saver}"
+test -x "${saver}"
+
 # --- 8. Prototype user: finish Omarchy's per-user setup before the first login
 systemctl enable starhaven-provision-test-user.service
 

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run by starhaven-auto-update.timer: download a new system image (staged, starts
+# with the next boot, never reboots by itself) and update system Flatpaks.
+set -uo pipefail
+
+bootc upgrade --quiet
+image=$?
+# Let the desktop's update indicator see a staged image.
+systemctl restart starhaven-image-status.service || true
+flatpak update --system --noninteractive -y || echo "Flatpak update failed"
+exit "${image}"
