@@ -1,0 +1,7 @@
+# Stage 3 login: tuigreet on VT1. Omarchy (stage 4) replaces this with its own greeter.
+[terminal]
+vt = 1
+
+[default_session]
+command = "tuigreet --time --remember --remember-session --asterisks --sessions /usr/share/wayland-sessions --cmd 'uwsm start -- hyprland.desktop'"
+user = "greeter"

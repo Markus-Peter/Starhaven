@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           out=$(bcvk ephemeral run-ssh "${IMAGE}:${GITHUB_SHA}" -- \
-            'cat /etc/os-release | grep PRETTY; echo "hostname: $(hostname)"; uname -r; echo "--- failed units:"; systemctl --failed --no-pager --no-legend; echo "--- end"')
+            'cat /etc/os-release | grep PRETTY; echo "hostname: $(cat /proc/sys/kernel/hostname)"; uname -r; echo "default target: $(systemctl get-default)"; for u in greetd NetworkManager; do echo "$u: $(systemctl is-active $u)"; done; echo "--- failed units:"; systemctl --failed --no-pager --no-legend; echo "--- end"')
           printf '%s\n' "${out}"
           failed=$(printf '%s\n' "${out}" | sed -n '/--- failed units:/,/--- end/p' | sed '1d;$d')
           if [ -n "${failed}" ]; then

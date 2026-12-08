@@ -4,8 +4,8 @@ set -xeuo pipefail
 
 cp -a /ctx/system_files/. /
 
-# Network (systemd-networkd for now; NetworkManager comes with the desktop stage).
-systemctl enable systemd-networkd systemd-resolved systemd-timesyncd sshd
+# Base services. Networking (NetworkManager) is set up in 40-desktop.sh.
+systemctl enable systemd-resolved systemd-timesyncd sshd
 systemctl mask systemd-firstboot.service
 
 # machine-id is generated on first boot; localtime must exist.

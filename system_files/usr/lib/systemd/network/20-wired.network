@@ -1,6 +1,0 @@
-# Bring up any wired interface via DHCP (systemd-networkd ignores NICs without a .network file).
-[Match]
-Type=ether
-
-[Network]
-DHCP=yes

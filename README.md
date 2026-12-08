@@ -3,17 +3,17 @@
 An immutable Arch Linux image (bootc), heading towards a Hyprland/Omarchy desktop.
 Sibling of the Fedora Atomic KDE image Gladsheim.
 
-> **Prototype, stage 1.** Minimal console system, no desktop. Contains a test user
+> **Prototype, stage 3.** Plain Hyprland desktop (no Omarchy yet). Contains a test user
 > `starhaven` / `starhaven` (console only, SSH is key-only). Do not install on real hardware.
 
 ## Stages
 
 | Stage | Goal | Status |
 |---|---|---|
-| 1 | Minimal Arch bootc image boots in a VM; `bootc upgrade` / `rollback` work | in progress |
-| 2 | CI publishes to GHCR, `bootc switch` from the registry | in progress (same workflow) |
-| 3 | Hyprland, login manager, PipeWire, portals, NetworkManager | - |
-| 4 | Omarchy (pinned), image-aware update/package commands | - |
+| 1 | Minimal Arch bootc image boots in a VM; `bootc upgrade` / `rollback` work | done |
+| 2 | CI publishes to GHCR, `bootc switch` from the registry | done |
+| 3 | Hyprland (uwsm), greetd + tuigreet, PipeWire, portals, NetworkManager | in progress |
+| 4 | Omarchy (pinned), image-aware update/package commands; only one Omarchy theme kept (Tokyo Night), own themes from `Markus-Peter/themes` | - |
 | 5 | Software lists, themes, TUXEDO drivers | - |
 | 6 | Installer ISO | - |
 
