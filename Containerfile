@@ -29,6 +29,10 @@ RUN --mount=type=tmpfs,dst=/tmp --mount=type=tmpfs,dst=/root \
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     bash /ctx/build_files/bootc-rootfs.sh
 
+# /etc/hostname is bind-mounted during RUN (writes are lost), so it is copied here.
+# Only a default: a hostname set on the installed system survives updates (/etc merge).
+COPY system_files/etc/hostname /etc/hostname
+
 LABEL containers.bootc=1 \
       ostree.bootable=1 \
       org.opencontainers.image.title="starhaven" \

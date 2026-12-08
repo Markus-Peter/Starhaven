@@ -37,6 +37,27 @@ jobs:
       - name: Build image
         run: sudo podman build --pull=newer -t localhost/starhaven:latest .
 
+      # Split the image into up to 128 content-based layers, so `bootc upgrade`
+      # only downloads what changed (same as bootcrew/mono).
+      - name: Rechunk image
+        run: |
+          set -euo pipefail
+          echo "layers before: $(sudo podman inspect localhost/starhaven:latest --format '{{len .RootFS.Layers}}')"
+          cfg="$(sudo podman inspect localhost/starhaven:latest)"
+          sudo podman run --rm \
+            --mount=type=image,src=localhost/starhaven:latest,target=/chunkah \
+            -e CHUNKAH_CONFIG_STR="${cfg}" \
+            quay.io/coreos/chunkah build \
+              --label ostree.bootable=1 --label containers.bootc=1 \
+              --compressed --max-layers 128 \
+            | sudo podman load > /tmp/podman-load.txt
+          cat /tmp/podman-load.txt
+          # "Loaded image: sha256:<id>" -> <id>  (sed reads everything: no SIGPIPE under pipefail)
+          id="$(sort -n /tmp/podman-load.txt | sed -n '1p' | cut -d, -f2 | cut -d: -f3)"
+          test -n "${id}"
+          sudo podman tag "${id}" localhost/starhaven:latest
+          echo "layers after: $(sudo podman inspect localhost/starhaven:latest --format '{{len .RootFS.Layers}}')"
+
       - name: Push to GHCR
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -45,6 +66,8 @@ jobs:
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | sudo podman login -u "${{ github.actor }}" --password-stdin ghcr.io
           for tag in latest "${GITHUB_SHA}"; do
+            # pushed twice so layer annotations are present (podman issue 27796, as in bootcrew/mono)
+            sudo podman push localhost/starhaven:latest "${IMAGE}:${tag}"
             sudo podman push localhost/starhaven:latest "${IMAGE}:${tag}"
           done
 
@@ -77,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           out=$(bcvk ephemeral run-ssh "${IMAGE}:${GITHUB_SHA}" -- \
-            'cat /etc/os-release | grep PRETTY; echo "hostname: $(cat /proc/sys/kernel/hostname)"; uname -r; echo "default target: $(systemctl get-default)"; for u in greetd NetworkManager; do echo "$u: $(systemctl is-active $u)"; done; echo "--- failed units:"; systemctl --failed --no-pager --no-legend; echo "--- end"')
+            'cat /etc/os-release | grep PRETTY; echo "hostname: $(cat /proc/sys/kernel/hostname) (/etc/hostname: $(cat /etc/hostname 2>&1))"; uname -r; echo "default target: $(systemctl get-default)"; for u in greetd NetworkManager; do echo "$u: $(systemctl is-active $u)"; done; echo "--- failed units:"; systemctl --failed --no-pager --no-legend; echo "--- end"')
           printf '%s\n' "${out}"
           failed=$(printf '%s\n' "${out}" | sed -n '/--- failed units:/,/--- end/p' | sed '1d;$d')
           if [ -n "${failed}" ]; then

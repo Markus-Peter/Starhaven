@@ -40,3 +40,12 @@ systemctl set-default graphical.target
 # Sanity: the session files the greeter offers must exist.
 ls /usr/share/wayland-sessions/
 test -e /usr/share/wayland-sessions/hyprland.desktop
+
+# New users start Hyprland with a German keyboard: Hyprland copies its example config
+# into ~/.config/hypr/hyprland.lua on first start, so ship that same file, set to "de".
+# (Omarchy, stage 4, reads XKBLAYOUT from /etc/vconsole.conf instead.)
+install -D -m 0644 /usr/share/hypr/hyprland.lua /etc/skel/.config/hypr/hyprland.lua
+sed -i -E -e 's/^(\s*kb_layout\s*=\s*)"us"/\1"de"/' \
+          -e 's/^(\s*kb_variant\s*=\s*)""/\1"nodeadkeys"/' /etc/skel/.config/hypr/hyprland.lua
+grep -qE '^\s*kb_layout\s*=\s*"de"' /etc/skel/.config/hypr/hyprland.lua
+grep -qE '^\s*kb_variant\s*=\s*"nodeadkeys"' /etc/skel/.config/hypr/hyprland.lua
