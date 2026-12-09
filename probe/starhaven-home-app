@@ -1,0 +1,308 @@
+#!/bin/bash
+# starhaven-home-app: apps whose licence does not allow shipping them in the
+# image, or that the user picks themselves. Each one is downloaded from its
+# vendor into the user's home, checked, and kept current.
+#
+#   starhaven-home-app install <app>     download and set up
+#   starhaven-home-app update [<app>]    install newer versions (all apps without a name)
+#   starhaven-home-app present <app>     exit 0 when installed
+#   starhaven-home-app remove <app>
+#   starhaven-home-app list
+#
+# Apps: vscodium (GitHub release, .sha256 file), vscode (Microsoft's update
+# service, sha256 from the same service), claude-desktop (Anthropic's signed
+# apt repository: Release signature -> Packages -> .deb).
+# Updates: `omarchy-update` and starhaven-home-apps.timer (user unit, daily).
+set -uo pipefail
+
+APPS=(vscodium vscode claude-desktop)
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}
+ROOT=$DATA/starhaven/apps
+BIN=$HOME/.local/bin
+DESKTOP=$DATA/applications
+QUIET=0
+
+CLAUDE_REPO=https://downloads.claude.ai/claude-desktop
+# https://code.claude.com/docs/en/desktop-linux
+CLAUDE_KEY_FINGERPRINT=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+
+say() { ((QUIET)) || echo "$@"; }
+die() { echo "starhaven-home-app: $*" >&2; exit 1; }
+fetch() { # <url> <file>
+  if ((QUIET)); then curl -fsSL --retry 3 -o "$2" "$1"; else curl -fL --retry 3 --progress-bar -o "$2" "$1"; fi
+}
+fetch_text() { curl -fsSL --retry 3 -m 60 "$1"; }
+check_sha256() { # <file> <hex>
+  [[ $2 =~ ^[0-9a-f]{64}$ ]] || return 1
+  echo "$2  $1" | sha256sum -c --status -
+}
+known() { local a; for a in "${APPS[@]}"; do [[ $a == "$1" ]] && return 0; done; return 1; }
+installed_version() { cat "$ROOT/$1/version" 2>/dev/null; }
+title() {
+  case $1 in
+    vscodium) echo "VSCodium" ;;
+    vscode) echo "Visual Studio Code" ;;
+    claude-desktop) echo "Claude Desktop" ;;
+  esac
+}
+
+# --- <app>_latest: sets VERSION, URL, SHA256 --------------------------------------
+
+vscodium_latest() {
+  local page tag
+  page=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/VSCodium/vscodium/releases/latest) || return 1
+  tag=${page##*/tag/}
+  [[ $tag =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
+  VERSION=$tag
+  URL=https://github.com/VSCodium/vscodium/releases/download/$tag/VSCodium-linux-x64-$tag.tar.gz
+  SHA256=$(fetch_text "$URL.sha256" | awk '{print $1; exit}') || return 1
+}
+
+vscode_latest() {
+  local json
+  json=$(fetch_text https://update.code.visualstudio.com/api/update/linux-x64/stable/latest) || return 1
+  VERSION=$(jq -r '.productVersion // empty' <<<"$json")
+  URL=$(jq -r '.url // empty' <<<"$json")
+  SHA256=$(jq -r '.sha256hash // empty' <<<"$json")
+  [[ $VERSION =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
+  [[ $URL =~ ^https://[a-z0-9.-]+\.(microsoft\.com|visualstudio\.com)/[^[:space:]]+\.tar\.gz$ ]] || return 1
+}
+
+# Anthropic signs the repository's Release file; that names the checksum of the
+# package index, which names the checksum of the .deb.
+claude-desktop_latest() {
+  local work=$1 dist=$CLAUDE_REPO/apt/stable/dists/stable fingerprints want row
+  export GNUPGHOME=$work/gnupg
+  install -d -m 0700 "$GNUPGHOME"
+  fetch_text "$CLAUDE_REPO/key.asc" >"$work/key.asc" || return 1
+  fingerprints=$(gpg --show-keys --with-colons "$work/key.asc" 2>/dev/null | awk -F: '$1 == "pub" { p = 1 } p && $1 == "fpr" { print $10; p = 0 }')
+  if [[ $fingerprints != "$CLAUDE_KEY_FINGERPRINT" ]]; then
+    echo "Anthropic's signing key is not the expected one (got: ${fingerprints:-none})." >&2
+    return 1
+  fi
+  gpg --quiet --no-default-keyring --keyring "$work/keyring.gpg" --import "$work/key.asc" 2>/dev/null || return 1
+  fetch_text "$dist/Release" >"$work/Release" || return 1
+  fetch_text "$dist/Release.gpg" >"$work/Release.gpg" || return 1
+  if ! gpgv --quiet --keyring "$work/keyring.gpg" "$work/Release.gpg" "$work/Release" 2>/dev/null; then
+    echo "The signature of Anthropic's package repository could not be verified." >&2
+    return 1
+  fi
+  want=$(awk '/^SHA256:/ { s = 1; next } /^[^ ]/ { s = 0 } s && $3 == "main/binary-amd64/Packages" { print $1 }' "$work/Release")
+  fetch_text "$dist/main/binary-amd64/Packages" >"$work/Packages" || return 1
+  check_sha256 "$work/Packages" "$want" || { echo "Package index does not match the signed checksum." >&2; return 1; }
+  row=$(awk 'BEGIN { RS = ""; FS = "\n" } {
+      p = v = f = s = ""
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^Package: /) p = substr($i, 10)
+        else if ($i ~ /^Version: /) v = substr($i, 10)
+        else if ($i ~ /^Filename: /) f = substr($i, 11)
+        else if ($i ~ /^SHA256: /) s = substr($i, 9)
+      }
+      if (p == "claude-desktop") print v "\t" f "\t" s
+    }' "$work/Packages" | sort -t$'\t' -k1,1V | tail -n 1)
+  IFS=$'\t' read -r VERSION URL SHA256 <<<"$row"
+  [[ $VERSION =~ ^[0-9][0-9A-Za-z.+~-]*$ ]] || return 1
+  [[ $URL =~ ^pool/main/c/claude-desktop/claude-desktop_[^/[:space:]]+_amd64\.deb$ ]] || return 1
+  URL=$CLAUDE_REPO/apt/stable/$URL
+}
+
+# --- <app>_unpack <payload> <dir>: leaves the app's own tree in <dir> ------------
+
+tarball_unpack() {
+  mkdir -p "$2" && tar -xzf "$1" -C "$2" --no-same-owner || return 1
+  # Microsoft's archive has one top folder, VSCodium's has none.
+  local inner
+  if [[ ! -d $2/bin ]]; then
+    inner=$(find "$2" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+    [[ -n $inner && -d $inner/bin ]] || return 1
+    mv "$inner"/* "$inner"/.[!.]* "$2"/ 2>/dev/null
+    rmdir "$inner" || return 1
+  fi
+}
+vscodium_unpack() { tarball_unpack "$@" && [[ -x $2/bin/codium ]]; }
+vscode_unpack() { tarball_unpack "$@" && [[ -x $2/bin/code ]]; }
+claude-desktop_unpack() {
+  mkdir -p "$2" || return 1
+  # A .deb is an ar archive; data.tar.* holds the files.
+  bsdtar -xOf "$1" 'data.tar*' | bsdtar -xf - -C "$2" --no-same-owner --no-same-permissions || return 1
+  chmod -R u+rwX,go-w "$2"
+  [[ -x $2/usr/lib/claude-desktop/claude-desktop && -f $2/usr/share/applications/com.anthropic.Claude.desktop ]]
+}
+
+# --- <app>_integrate: launcher command and menu entry (paths go through "current")
+
+desktop_file() { # <file name>  (content on stdin)
+  mkdir -p "$DESKTOP" && cat >"$DESKTOP/$1"
+}
+
+editor_integrate() { # <app> <command> <name> <wmclass> <url scheme>
+  local app=$1 cmd=$2 name=$3 wmclass=$4 scheme=$5 dir=$ROOT/$1/current
+  mkdir -p "$BIN" && ln -sfn "$dir/bin/$cmd" "$BIN/$cmd"
+  desktop_file "$cmd.desktop" <<ENTRY
+[Desktop Entry]
+Name=$name
+Comment=Code Editing. Redefined.
+GenericName=Text Editor
+Exec=$dir/bin/$cmd %F
+Icon=$dir/resources/app/resources/linux/code.png
+Type=Application
+StartupNotify=false
+StartupWMClass=$wmclass
+Categories=TextEditor;Development;IDE;
+MimeType=text/plain;inode/directory;
+Keywords=vscode;code;editor;
+X-Starhaven-Home-App=$app
+ENTRY
+  desktop_file "$cmd-url-handler.desktop" <<ENTRY
+[Desktop Entry]
+Name=$name - URL Handler
+Exec=$dir/bin/$cmd --open-url %U
+Icon=$dir/resources/app/resources/linux/code.png
+Type=Application
+NoDisplay=true
+StartupNotify=true
+MimeType=x-scheme-handler/$scheme;
+X-Starhaven-Home-App=$app
+ENTRY
+}
+vscodium_integrate() { editor_integrate vscodium codium VSCodium VSCodium vscodium; }
+vscode_integrate() { editor_integrate vscode code "Visual Studio Code" Code vscode; }
+
+claude-desktop_integrate() {
+  local dir=$ROOT/claude-desktop/current icon
+  mkdir -p "$BIN"
+  cat >"$BIN/claude-desktop" <<'LAUNCHER'
+#!/bin/bash
+# Claude Desktop, installed by starhaven-home-app into the home folder.
+app=${XDG_DATA_HOME:-$HOME/.local/share}/starhaven/apps/claude-desktop/current/usr/lib/claude-desktop/claude-desktop
+flags=()
+# Ask for Wayland directly (a blurry XWayland window otherwise), unless the caller chose.
+if [[ -n ${WAYLAND_DISPLAY:-} || ${XDG_SESSION_TYPE:-} == wayland ]]; then
+  flags=(--ozone-platform=wayland)
+  for arg in "$@"; do
+    case $arg in --ozone-platform=* | --ozone-platform-hint=*) flags=() ;; esac
+  done
+fi
+exec "$app" "${flags[@]}" "$@"
+LAUNCHER
+  chmod 0755 "$BIN/claude-desktop"
+  icon=$dir/usr/share/icons/hicolor/256x256/apps/claude-desktop.png
+  [[ -f $icon ]] || icon=$dir/usr/share/pixmaps/claude-desktop.png
+  sed -e "s|^Exec=claude-desktop|Exec=$BIN/claude-desktop|" -e "s|^Icon=.*|Icon=$icon|" \
+    "$dir/usr/share/applications/com.anthropic.Claude.desktop" | desktop_file com.anthropic.Claude.desktop
+  local mime=$dir/usr/lib/claude-desktop/resources/linux-mime/com.anthropic.Claude.xml
+  if [[ -f $mime ]]; then
+    mkdir -p "$DATA/mime/packages" && cp -f "$mime" "$DATA/mime/packages/" &&
+      update-mime-database "$DATA/mime" >/dev/null 2>&1
+  fi
+  XDG_CURRENT_DESKTOP= xdg-mime default com.anthropic.Claude.desktop x-scheme-handler/claude 2>/dev/null || true
+}
+
+refresh_menus() { update-desktop-database "$DESKTOP" >/dev/null 2>&1 || true; }
+
+# --- commands -------------------------------------------------------------------------
+
+# do_install <app>: install the newest version unless it is the installed one.
+do_install() {
+  local app=$1 work have status=0
+  VERSION="" URL="" SHA256=""
+  mkdir -p "$ROOT/$app" || return 1
+  work=$(mktemp -d "$ROOT/$app/.work.XXXXXX") || return 1
+  (
+    "${app}_latest" "$work" || { echo "Could not find out the current version of $(title "$app") (offline?)." >&2; exit 1; }
+    have=$(installed_version "$app")
+    if [[ $have == "$VERSION" && -e $ROOT/$app/current ]]; then
+      say "$(title "$app") $VERSION is up to date."
+      exit 0
+    fi
+    say "Downloading $(title "$app") $VERSION..."
+    fetch "$URL" "$work/payload" || { echo "Download failed: $URL" >&2; exit 1; }
+    check_sha256 "$work/payload" "$SHA256" || { echo "The download does not match its published checksum; not installed." >&2; exit 1; }
+    say "Unpacking..."
+    rm -rf "${ROOT:?}/$app/$VERSION"
+    "${app}_unpack" "$work/payload" "$ROOT/$app/$VERSION" || { rm -rf "${ROOT:?}/$app/$VERSION"; echo "Unpacking failed." >&2; exit 1; }
+    ln -sfn "$VERSION" "$ROOT/$app/current.new" && mv -T "$ROOT/$app/current.new" "$ROOT/$app/current"
+    echo "$VERSION" >"$ROOT/$app/version"
+    "${app}_integrate"
+    refresh_menus
+    # Keep the version that may still be running; drop older ones.
+    for old in "$ROOT/$app"/*/; do
+      old=${old%/}; old=${old##*/}
+      [[ $old == "$VERSION" || $old == "$have" || $old == current ]] || rm -rf "${ROOT:?}/$app/$old"
+    done
+    if [[ -n $have ]]; then
+      say "$(title "$app") updated: $have -> $VERSION (restart the app to use it)."
+      ((QUIET)) && command -v notify-send >/dev/null && notify-send -a Starhaven "$(title "$app") updated" "$have -> $VERSION. Restart the app to use it." 2>/dev/null
+    else
+      say "$(title "$app") $VERSION installed."
+    fi
+    exit 0
+  ) || status=1
+  rm -rf "$work"
+  return $status
+}
+
+do_remove() {
+  local app=$1 file
+  for file in "$DESKTOP"/*.desktop; do
+    [[ -f $file ]] || continue
+    grep -qs "starhaven/apps/$app/current" "$file" || [[ $app == claude-desktop && ${file##*/} == com.anthropic.Claude.desktop ]] || continue
+    rm -f "$file"
+  done
+  case $app in
+    vscodium) rm -f "$BIN/codium" ;;
+    vscode) rm -f "$BIN/code" ;;
+    claude-desktop) rm -f "$BIN/claude-desktop" "$DATA/mime/packages/com.anthropic.Claude.xml" ;;
+  esac
+  rm -rf "${ROOT:?}/$app"
+  refresh_menus
+  say "$(title "$app") removed. Its settings in ~/.config stay."
+}
+
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-1}"; }
+
+args=()
+for arg in "$@"; do
+  case $arg in
+    --quiet | -q) QUIET=1 ;;
+    --all) ;;
+    -h | --help) usage 0 ;;
+    *) args+=("$arg") ;;
+  esac
+done
+command=${args[0]:-}
+app=${args[1]:-}
+
+(( EUID != 0 )) || die "run this as your own user, without sudo"
+case $command in
+  install | present | remove) known "$app" || die "unknown app '$app' (known: ${APPS[*]})" ;;
+esac
+
+mkdir -p "$ROOT"
+case $command in
+  present) [[ -e $ROOT/$app/current ]] ;;
+  list)
+    for a in "${APPS[@]}"; do
+      v=$(installed_version "$a") && [[ -n $v ]] && printf '%-16s %s\n' "$a" "$v"
+    done
+    exit 0
+    ;;
+  install | update | remove)
+    exec 9>"$ROOT/.lock"
+    flock -w 600 9 || die "another install or update is still running"
+    case $command in
+      install) do_install "$app" ;;
+      remove) do_remove "$app" ;;
+      update)
+        status=0
+        for a in "${APPS[@]}"; do
+          [[ -z $app || $app == "$a" ]] || continue
+          [[ -e $ROOT/$a/current ]] || continue
+          do_install "$a" || status=1
+        done
+        exit $status
+        ;;
+    esac
+    ;;
+  *) usage ;;
+esac

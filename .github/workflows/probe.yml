@@ -35,50 +35,46 @@ jobs:
           { printf '[options]\nArchitecture = x86_64\nSigLevel = Never\n'; grep -v '^SigLevel' probe/repos.conf; } > /tmp/p.conf
           mkdir -p /tmp/db; P="pacman --config /tmp/p.conf --dbpath /tmp/db --disable-sandbox"
           $P -Sy >/dev/null 2>&1
+          echo "--- image packages"
           for p in $(cat probe/packages.txt); do
             $P -Si "$p" 2>/dev/null | awk -F' *: ' -v p="$p" '/^Repository/{r=$2} /^Version/{v=$2} /^Installed Size/{s=$2} END{ if (r=="") print "MISS " p; else print "OK   " p " [" r " " v ", " s "]"}' || true
           done
-          echo "--- searches"
-          for q in podman-docker lazydocker homebrew distrobox; do echo "== $q"; $P -Ss "$q" 2>/dev/null | grep -v '^ ' | head -8 || true; done
-          echo "--- conflicts / providers"
-          $P -Sp --print-format '%n %v %r' iptables-nft dnsmasq qemu-full libvirt virt-manager 2>&1 | tail -20 || true
-          $P -Qi iptables 2>/dev/null | head -2 || true
-  downloads:
+          echo "--- container packages (repo or AUR)"
+          for p in $(cat probe/aur.txt); do
+            r=$($P -Si "$p" 2>/dev/null | awk -F' *: ' '/^Repository/{print $2; exit}')
+            if [ -n "$r" ]; then echo "REPO $p [$r]"; else
+              n=$(curl -fsSL "https://aur.archlinux.org/rpc/v5/info?arg[]=$p" | grep -o '"resultcount":[0-9]*' | cut -d: -f2)
+              if [ "${n:-0}" = 1 ]; then echo "AUR  $p"; else echo "NONE $p"; fi
+            fi
+          done
+          echo "--- dependency check (would the image list install?)"
+          $P -Sp --print-format '%n' $(cat probe/packages.txt) 2>&1 | tail -5
+          echo "--- omazed / kitty"
+          $P -Si omazed kitty podman-docker 2>&1 | grep -E '^(Name|Repository|Installed Size|Depends On|Conflicts With|Provides)'
+  home-apps:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Vendor downloads
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+      - name: Install into a scratch home
         run: |
-          set -x
-          base=https://downloads.claude.ai/claude-desktop
-          curl -fsSL $base/key.asc -o /tmp/key.asc; sha256sum /tmp/key.asc; gpg --show-keys --with-fingerprint /tmp/key.asc
-          echo "@@KEY-BEGIN"; cat /tmp/key.asc; echo "@@KEY-END"
-          set +e
-          for f in InRelease Release Release.gpg; do curl -sSL -o /tmp/$f -w "$f %{http_code}\n" $base/apt/stable/dists/stable/$f; done
-          head -40 /tmp/Release; grep -n 'main/binary-amd64/Packages' /tmp/Release
-          gpg --no-default-keyring --keyring /tmp/kr.gpg --import /tmp/key.asc
-          gpgv --keyring /tmp/kr.gpg /tmp/Release.gpg /tmp/Release; echo "gpgv detached: $?"
-          gpgv --keyring /tmp/kr.gpg /tmp/InRelease; echo "gpgv inline: $?"
-          curl -fsSL $base/apt/stable/dists/stable/main/binary-amd64/Packages -o /tmp/Packages; sha256sum /tmp/Packages; grep -c '^Package:' /tmp/Packages
-          awk 'BEGIN{RS="";FS="\n"} /Package: claude-desktop\n/ {print; print "----"}' /tmp/Packages | tail -40
-          f=$(grep '^Filename: pool/main/c/claude-desktop/claude-desktop_' /tmp/Packages | sort -V | tail -n 1 | cut -d' ' -f2); echo "$f"
-          curl -fsSL "$base/apt/stable/$f" -o /tmp/claude.deb; ls -l /tmp/claude.deb; sha256sum /tmp/claude.deb
-          dpkg-deb -I /tmp/claude.deb
-          dpkg-deb -c /tmp/claude.deb | awk '{print $1, $3, $6, $7, $8}' | grep -vE 'locales/|/node_modules/' | head -90
-          mkdir /tmp/x && dpkg-deb -x /tmp/claude.deb /tmp/x && dpkg-deb -e /tmp/claude.deb /tmp/x/DEBIAN
-          find /tmp/x -name '*.desktop' -exec sh -c 'echo "== $1"; cat "$1"' _ {} \;
-          for f in /tmp/x/usr/bin/*; do echo "== $f"; file "$f"; readlink "$f" || true; done
-          ls /tmp/x/DEBIAN; head -60 /tmp/x/DEBIAN/postinst 2>/dev/null
-          du -sh /tmp/x; find /tmp/x -maxdepth 4 -type d | head -40
-          find /tmp/x -name 'chrome-sandbox' -exec ls -l {} \;
-          echo "=== vscode api"
-          curl -fsSL https://update.code.visualstudio.com/api/update/linux-x64/stable/latest | head -c 900; echo
-          echo "=== vscodium"
-          gh api repos/VSCodium/vscodium/releases/latest --jq '.tag_name, (.assets[] | select(.name|test("linux-x64")) | "\(.name) \(.size) \(.digest)")'
-          echo "=== zed"
-          curl -fsSL https://zed.dev/install.sh | head -70
-          echo "=== brew"
-          curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh | grep -n 'HOMEBREW_PREFIX=\|HOMEBREW_REPOSITORY=\|NONINTERACTIVE\|have_sudo_access' | head -20
-          gh api repos/Homebrew/brew/releases/latest --jq '.tag_name'
+          sudo apt-get update -qq && sudo apt-get install -y -qq libarchive-tools jq gnupg desktop-file-utils >/dev/null
+          export HOME=/tmp/home XDG_DATA_HOME= ; mkdir -p $HOME; unset XDG_DATA_HOME
+          s="bash probe/starhaven-home-app"
+          for app in vscodium vscode claude-desktop; do
+            echo "=== $app"; time $s install $app; echo "install: $?"
+            $s present $app; echo "present: $?"
+          done
+          $s list
+          echo "=== second run (must be up to date)"; $s update; echo "update: $?"
+          echo "=== files"; ls -la $HOME/.local/bin $HOME/.local/share/applications; du -sh $HOME/.local/share/starhaven/apps/*
+          for f in $HOME/.local/share/applications/*.desktop; do echo "--- $f"; cat "$f"; desktop-file-validate "$f"; echo "validate: $?"; done
+          cat $HOME/.local/bin/claude-desktop
+          $HOME/.local/bin/codium --version; echo "codium: $?"
+          $HOME/.local/bin/code --version; echo "code: $?"
+          ls -la $HOME/.local/share/starhaven/apps/claude-desktop/current/usr/lib/claude-desktop | head -12
+          file $HOME/.local/share/starhaven/apps/claude-desktop/current/usr/lib/claude-desktop/claude-desktop
+          ldd $HOME/.local/share/starhaven/apps/claude-desktop/current/usr/lib/claude-desktop/claude-desktop | grep -c 'not found'
+          echo "=== tampered checksum must fail"
+          sed 's/check_sha256 "$work\/payload" "$SHA256"/check_sha256 "$work\/payload" "0000000000000000000000000000000000000000000000000000000000000000"/' probe/starhaven-home-app > /tmp/bad && HOME=/tmp/home2 bash /tmp/bad install vscodium; echo "tampered: $?"; ls /tmp/home2/.local/bin 2>&1
+          echo "=== remove"; $s remove vscode; $s present vscode; echo "present after remove: $?"; ls $HOME/.local/share/applications
