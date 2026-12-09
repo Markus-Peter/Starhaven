@@ -8,9 +8,13 @@ Writes build_files/branding/:
   logo.txt       the wordmark in block characters (screensaver)
   icon.txt       the star in block characters (About / fastfetch)
   icon-mask.txt  the star as a 15x15 mask (shutdown icon)
+  plymouth-logo.png  boot splash placeholder: a big white X, 360x360, transparent
+                 background (75-boot.sh makes it the Plymouth theme's logo)
 
 Standard library only:  python3 tools/branding.py
 """
+import struct
+import zlib
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "build_files" / "branding"
@@ -97,6 +101,46 @@ def blocks(grid, trim=True):
     return "\n".join("".join("██" if ch == "#" else "  " for ch in r).rstrip() for r in rows) + "\n"
 
 
+def png(width, height, alpha):
+    """A white RGBA PNG whose transparency is alpha(x, y) in 0..255."""
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        for x in range(width):
+            raw += bytes((255, 255, 255, alpha(x, y)))
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+            + chunk(b"IEND", b""))
+
+
+def big_x(size=360, margin=36, thickness=46, samples=4):
+    """Two diagonal bars with round ends, anti-aliased by supersampling."""
+    lo, hi, half = margin, size - margin, thickness / 2
+    bars = [((lo, lo), (hi, hi)), ((lo, hi), (hi, lo))]
+
+    def inside(px, py):
+        for (ax, ay), (bx, by) in bars:
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+            cx, cy = ax + t * dx, ay + t * dy
+            if (px - cx) ** 2 + (py - cy) ** 2 <= half * half:
+                return True
+        return False
+
+    def alpha(x, y):
+        hits = sum(inside(x + (i + 0.5) / samples, y + (j + 0.5) / samples)
+                   for i in range(samples) for j in range(samples))
+        return round(255 * hits / (samples * samples))
+
+    return png(size, size, alpha)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     grid = wordmark()
@@ -109,6 +153,7 @@ def main():
     (OUT / "logo.txt").write_text(blocks(grid))
     (OUT / "icon.txt").write_text(blocks(STAR))
     (OUT / "icon-mask.txt").write_text("\n".join(STAR) + "\n")
+    (OUT / "plymouth-logo.png").write_bytes(big_x())
     print("\n".join(grid))
     print("\n".join(STAR))
 

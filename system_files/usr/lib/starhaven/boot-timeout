@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# See starhaven-boot-timeout.service. Shows systemd-boot's menu for 5 seconds on
+# systems installed before the image shipped a loader.conf: `bootc upgrade` does
+# not touch the EFI system partition, so the timeout is set as systemd-boot's
+# EFI variable (LoaderConfigTimeout), which takes effect from the next boot.
+# Done once; a timeout the user sets afterwards (bootctl set-timeout) stays.
+set -euo pipefail
+
+vars=/sys/firmware/efi/efivars
+loader=${vars}/LoaderInfo-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+
+if [[ ! -e ${loader} ]] || ! tr -d '\0' < "${loader}" | grep -qi 'systemd-boot'; then
+    echo "Not booted through systemd-boot; nothing to set."
+    exit 0
+fi
+
+if [[ -e ${vars}/LoaderConfigTimeout-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f ]]; then
+    echo "A boot menu timeout is already set; leaving it."
+else
+    bootctl set-timeout 5
+    echo "Boot menu timeout set to 5 seconds (from the next boot)."
+fi
+
+install -d /var/lib/starhaven
+touch /var/lib/starhaven/boot-timeout.done

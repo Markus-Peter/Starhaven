@@ -8,13 +8,36 @@ printf "systemdsystemconfdir=/etc/systemd/system\nsystemdsystemunitdir=/usr/lib/
 printf 'reproducible=yes\nhostonly=no\ncompress=zstd\nadd_dracutmodules+=" bootc "\n' \
     > /usr/lib/dracut/dracut.conf.d/30-starhaven-bootc-container-build.conf
 
-# No boot splash in the initramfs for now: Omarchy's splash is built for
-# mkinitcpio, and plain plymouth is one more thing between power-on and login.
-printf 'omit_dracutmodules+=" plymouth "\n' \
-    > /usr/lib/dracut/dracut.conf.d/31-starhaven-no-plymouth.conf
+# Boot splash: Plymouth with the theme 75-boot.sh set as default. (Omarchy's own
+# splash is built for mkinitcpio and is not used.) Named explicitly, so dracut
+# fails instead of leaving it out.
+printf 'add_dracutmodules+=" plymouth "\n' \
+    > /usr/lib/dracut/dracut.conf.d/31-starhaven-plymouth.conf
+# Plymouth brings dracut's drm module, which would add every GPU driver with its
+# firmware (about 150 MB). Kernel and initramfs live on the EFI system partition,
+# twice (current image and rollback), so the big drivers stay out: the splash
+# draws on the firmware framebuffer (kernel argument plymouth.use-simpledrm) and
+# the GPU driver loads from the system, as before. Small drivers for virtual
+# machines stay in.
+printf 'omit_drivers+=" amdgpu radeon i915 xe nouveau nvidia nvidia_drm nvidia_modeset nvidia_uvm nova_core nova_drm "\n' \
+    > /usr/lib/dracut/dracut.conf.d/32-starhaven-no-gpu-drivers.conf
 
 # The image has exactly one kernel.
 mapfile -t kernels < <(find /usr/lib/modules -mindepth 2 -maxdepth 2 -name vmlinuz -printf '%h\n')
 test "${#kernels[@]}" -eq 1
 kver="$(basename "${kernels[0]}")"
 dracut --force --kver "${kver}" "/usr/lib/modules/${kver}/initramfs.img"
+
+# The initramfs carries Plymouth and the theme.
+lsinitrd "/usr/lib/modules/${kver}/initramfs.img" > /tmp/initramfs.txt
+ls -lh "/usr/lib/modules/${kver}/initramfs.img"
+grep -E 'plymouth' /tmp/initramfs.txt | awk '{print $NF}' | sed -n '1,40p'
+grep -qE '/plymouthd$' /tmp/initramfs.txt
+grep -q 'usr/share/plymouth/themes/starhaven-placeholder/starhaven-placeholder.plymouth' /tmp/initramfs.txt
+grep -q 'usr/share/plymouth/themes/starhaven-placeholder/watermark.png' /tmp/initramfs.txt
+grep -q 'two-step.so' /tmp/initramfs.txt
+# Size guard: two of these plus two kernels must fit on the EFI system partition.
+size_mb=$(( $(stat -c %s "/usr/lib/modules/${kver}/initramfs.img") / 1048576 ))
+echo "initramfs: ${size_mb} MiB"
+grep -cE 'amdgpu|i915|nouveau' /tmp/initramfs.txt || true
+test "${size_mb}" -le 160

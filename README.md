@@ -66,6 +66,11 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
   repository; unsupported outside Debian/Ubuntu), and VSCodium. Google Chrome: Flatpak.
 - **Docker:** none. `docker` is Podman (`podman-docker`, user socket); Install > Development >
   Database runs databases as Podman Quadlets (systemd user services).
+- **Boot:** systemd-boot shows its menu for 5 seconds with the current image and the one
+  before it (rollback): `loader.conf` in the image for new installations, an EFI variable set
+  once for existing ones. Boot splash: Plymouth, theme `starhaven-placeholder` (a big X until
+  the real logo exists; `tools/branding.py`, `build_files/steps/75-boot.sh`), kernel arguments
+  `quiet splash` (`/usr/lib/bootc/kargs.d`).
 - **Firewall:** ufw on (incoming closed), GUI: gufw.
 - **Branding:** placeholder Starhaven wordmark and star (`tools/branding.py` → `build_files/branding`)
   on the login screen, bar, About, screensaver and shutdown icon. Omarchy-branded wallpapers removed.
