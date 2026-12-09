@@ -1,3 +1,5 @@
 # Kernel arguments bootc adds to every boot entry (install and upgrade):
 # a quiet boot with the splash screen (Plymouth, theme starhaven-placeholder).
-kargs = ["quiet", "splash"]
+# plymouth.use-simpledrm: draw on the firmware framebuffer right away; the GPU
+# drivers are not in the initramfs (build_files/steps/80-initramfs.sh).
+kargs = ["quiet", "splash", "plymouth.use-simpledrm"]

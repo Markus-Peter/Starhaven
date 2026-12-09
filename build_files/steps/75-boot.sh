@@ -15,7 +15,7 @@ systemctl enable starhaven-boot-timeout.service
 
 # --- kernel arguments: quiet splash --------------------------------------------------
 cat /usr/lib/bootc/kargs.d/10-starhaven-splash.toml
-python3 -c 'import tomllib,sys; d=tomllib.load(open("/usr/lib/bootc/kargs.d/10-starhaven-splash.toml","rb")); assert d["kargs"]==["quiet","splash"], d'
+python3 -c 'import tomllib,sys; d=tomllib.load(open("/usr/lib/bootc/kargs.d/10-starhaven-splash.toml","rb")); assert d["kargs"]==["quiet","splash","plymouth.use-simpledrm"], d'
 
 # --- Plymouth theme ------------------------------------------------------------------
 # Built from Plymouth's own "spinner" theme (two-step module: spinner, password
