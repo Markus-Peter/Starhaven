@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
-# See starhaven-flatpak-setup.service.
+# See starhaven-flatpak-setup.service. Installs the app store once.
+# STARHAVEN_DRY_RUN=1: everything except waiting and installing (CI).
 set -euo pipefail
 source /usr/lib/starhaven/pkg.sh
 
-# NetworkManager-wait-online is masked (fast boot), so wait for the network here.
-for _ in $(seq 1 60); do
-    curl -fsS -o /dev/null -m 10 https://dl.flathub.org/repo/summary.idx && break
-    sleep 10
-done
-
-starhaven_flatpak_installed "${STARHAVEN_STORE_ID}" ||
+if starhaven_flatpak_installed "${STARHAVEN_STORE_ID}"; then
+    echo "${STARHAVEN_STORE_ID} is already installed."
+elif [[ ${STARHAVEN_DRY_RUN:-} == 1 ]]; then
+    echo "dry run: would install ${STARHAVEN_STORE_ID} from Flathub"
+    flatpak remotes --system --columns=name,url
+    exit 0
+else
+    # Nothing orders this after "online" (fast boot), so wait for Flathub here.
+    for _ in $(seq 1 60); do
+        curl -fsS -o /dev/null -m 10 https://dl.flathub.org/repo/summary.idx && break
+        sleep 10
+    done
     flatpak install --system --noninteractive -y flathub "${STARHAVEN_STORE_ID}"
+fi
 
 install -d /var/lib/starhaven
 touch /var/lib/starhaven/flatpak-setup.done

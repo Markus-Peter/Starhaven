@@ -10,6 +10,7 @@ brew=$prefix/bin/brew
 
 (( EUID != 0 )) || { echo "Run this as your own user, without sudo." >&2; exit 1; }
 [[ -x $brew ]] && exit 0
+cd "$HOME" 2>/dev/null || cd /
 
 echo "Setting up Homebrew (once, about a minute)..."
 if [[ ! -w /home/linuxbrew ]]; then

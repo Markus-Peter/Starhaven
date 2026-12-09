@@ -2,6 +2,10 @@
 # Sourced, no shebang. Routes: /usr/share/starhaven/routes.tsv (generated from
 # apps/apps.tsv by tools/apps.py for the image's edition).
 
+# System services have no HOME; every script that sources this may run under `set -u`.
+: "${HOME:=$(getent passwd "$(id -u)" | cut -d: -f6)}"
+export HOME
+
 STARHAVEN_ROUTES=${STARHAVEN_ROUTES:-/usr/share/starhaven/routes.tsv}
 STARHAVEN_NERDFONTS_VERSION=3.5.1
 STARHAVEN_STORE_ID=io.github.kolunmi.Bazaar
@@ -65,7 +69,7 @@ starhaven_brew_install() {
   local pkg=$1 formula=$2 cmd=${3:-${2##*/}}
   starhaven-brew-setup || return 1
   echo "Installing ${formula} with Homebrew..."
-  "$STARHAVEN_BREW/bin/brew" install "$formula" || return 1
+  (cd "$HOME" && "$STARHAVEN_BREW/bin/brew" install "$formula") || return 1
   if [[ $cmd != "$pkg" && -x $STARHAVEN_BREW/bin/$cmd ]] && ! command -v "$pkg" &>/dev/null; then
     mkdir -p "$HOME/.local/bin" && ln -sfn "$STARHAVEN_BREW/bin/$cmd" "$HOME/.local/bin/$pkg"
   fi
@@ -120,7 +124,7 @@ starhaven_remove() {
     nerdfont) rm -rf "$HOME/.local/share/fonts/nerd-$TARGET" && fc-cache -f >/dev/null ;;
     home) starhaven-home-app remove "$TARGET" ;;
     brew)
-      [[ -x $STARHAVEN_BREW/bin/brew ]] && "$STARHAVEN_BREW/bin/brew" uninstall "$TARGET"
+      [[ -x $STARHAVEN_BREW/bin/brew ]] && (cd "$HOME" && "$STARHAVEN_BREW/bin/brew" uninstall "$TARGET")
       [[ -L $HOME/.local/bin/$pkg ]] && rm -f "$HOME/.local/bin/$pkg"
       return 0
       ;;

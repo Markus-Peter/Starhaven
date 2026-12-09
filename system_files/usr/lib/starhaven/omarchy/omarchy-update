@@ -28,7 +28,7 @@ fi
 if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
   echo
   bold "Homebrew"
-  /home/linuxbrew/.linuxbrew/bin/brew update --quiet && /home/linuxbrew/.linuxbrew/bin/brew upgrade || true
+  (cd "$HOME" && /home/linuxbrew/.linuxbrew/bin/brew update --quiet && /home/linuxbrew/.linuxbrew/bin/brew upgrade) || true
 fi
 if [[ -e ${XDG_STATE_HOME:-$HOME/.local/state}/starhaven/aur/.ready ]]; then
   echo

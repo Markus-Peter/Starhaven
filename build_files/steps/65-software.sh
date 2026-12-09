@@ -30,6 +30,15 @@ if has tailscale; then
     systemctl enable tailscaled.service
 fi
 
+# Rootless containers (Distrobox, Podman) need newuidmap/newgidmap to be privileged.
+# Arch gives them file capabilities; those are extended attributes and do not
+# survive every way an image is stored or booted, so they are setuid as well
+# (as on Debian and Ubuntu).
+getcap /usr/bin/newuidmap /usr/bin/newgidmap || true
+chmod u+s /usr/bin/newuidmap /usr/bin/newgidmap
+stat -c '%A %n' /usr/bin/newuidmap /usr/bin/newgidmap
+test -u /usr/bin/newuidmap
+
 # Podman answers `docker` (podman-docker); no reminder on every call.
 if has podman-docker; then
     install -d /etc/containers

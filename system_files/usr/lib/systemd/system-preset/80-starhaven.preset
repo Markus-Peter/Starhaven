@@ -1,0 +1,7 @@
+# First boot applies systemd's presets, and systemd's own (90-systemd.preset)
+# turn on systemd-networkd and its "wait until online". NetworkManager owns the
+# network on Starhaven, so these stay off; nothing delays boot waiting for them.
+disable systemd-networkd.service
+disable systemd-networkd.socket
+disable systemd-networkd-wait-online.service
+disable systemd-network-generator.service

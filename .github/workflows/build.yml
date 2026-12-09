@@ -186,6 +186,10 @@ jobs:
           ls -la /var/home/starhaven/.config/omarchy/branding /var/home/starhaven/.local/state/starhaven 2>&1
           flatpak list --system --app 2>&1 | head
           journalctl -b -u starhaven-flatpak-setup --no-pager -o cat 2>&1 | tail -8
+          # The store setup is skipped in this VM (too big for it); its script must still run
+          # cleanly the way systemd starts it: as root, without HOME.
+          if env -i PATH=/usr/bin STARHAVEN_DRY_RUN=1 /usr/lib/starhaven/flatpak-setup; then echo "FLATPAK-SETUP dry run: ok"; else echo "FLATPAK-SETUP dry run: FAILED"; fi
+          rm -f /var/lib/starhaven/flatpak-setup.done
           echo "--- flatpak setup unit"
           systemctl show -p ConditionResult -p ExecMainStatus -p ActiveEnterTimestamp -p NRestarts starhaven-flatpak-setup 2>&1
           ls -la /var/lib/starhaven 2>&1
@@ -217,16 +221,18 @@ jobs:
           echo "menu: $(grep -c '"when":"false"' "$menu") hidden, vscodium entries: $(grep -c '"install.editor.vscodium"' "$menu")"
           grep -o '"install.aur": {[^}]*}' "$menu" | cut -c1-120
           for p in visual-studio-code-bin vscodium claude-desktop zed helix openai-codex-desktop steam tailscale 1password; do sudo -u starhaven omarchy-pkg-present "$p" && echo "present: $p" || echo "missing: $p"; done
-          for u in systemd-networkd-wait-online.service; do echo "$u: $(systemctl is-enabled $u 2>&1)"; done
+          for u in systemd-networkd.service systemd-networkd-wait-online.service NetworkManager.service; do echo "$u: $(systemctl is-enabled $u 2>&1) / $(systemctl is-active $u 2>&1)"; done
           echo "global user units: $(systemctl --global is-enabled starhaven-home-apps.timer podman.socket 2>&1 | tr '\n' ' ')"
           loginctl enable-linger starhaven; sleep 5
+          cd /
           as_user() { sudo -u starhaven env HOME=/home/starhaven XDG_RUNTIME_DIR=/run/user/1000 PATH=/usr/local/bin:/usr/bin "$@"; }
           for app in vscodium vscode claude-desktop; do as_user timeout 90 starhaven-home-app latest "$app"; echo "latest $app: $?"; done
           docker --version
+          getcap /usr/bin/newuidmap /usr/bin/newgidmap /usr/bin/ping 2>&1; stat -c '%A %n' /usr/bin/newuidmap; findmnt -no FSTYPE,OPTIONS / | cut -c1-80
           as_user timeout 150 podman run --rm docker.io/library/alpine:latest echo rootless-podman-ok 2>&1 | tail -3
           as_user systemctl --user is-active podman.socket starhaven-home-apps.timer 2>&1 | tr '\n' ' '; echo
           ls -ld /var/home/linuxbrew
-          as_user timeout 300 starhaven-brew-setup 2>&1 | tail -4; echo "brew setup: $?"
+          as_user timeout 300 starhaven-brew-setup > /tmp/brew.txt 2>&1; echo "brew setup: $?"; tail -4 /tmp/brew.txt
           as_user /home/linuxbrew/.linuxbrew/bin/brew --version 2>&1 | head -2
           as_user bash -lc 'echo "login PATH: $PATH"' 2>&1 | tail -1
           distrobox --version
@@ -235,6 +241,9 @@ jobs:
           systemctl status starhaven-provision-test-user --no-pager -n 25 2>&1 | tail -30 || true
           ls -la /var/home/starhaven/.local/state/omarchy/done 2>&1 || true
           cat /var/home/starhaven/.local/state/omarchy/current/theme.name 2>&1 || true
+          echo "--- script errors in Starhaven's own units (must be none):"
+          journalctl -b --no-pager -o cat 2>/dev/null | grep -E 'unbound variable|command not found|syntax error' | grep -iE 'starhaven|omarchy' | head -10
+          echo "--- end of script errors"
           echo "--- errors this boot"
           journalctl -b -p err --no-pager 2>&1 | tail -40 || true
           echo "--- failed units:"
@@ -263,7 +272,16 @@ jobs:
             echo "FAIL: the image's signature policy does not behave as expected" >&2
             exit 1
           fi
-          echo "OK: booted, no failed units, signature policy works"
+          if ! printf '%s\n' "${out}" | grep -q 'FLATPAK-SETUP dry run: ok'; then
+            echo "FAIL: the app store setup script does not run cleanly" >&2
+            exit 1
+          fi
+          errors=$(printf '%s\n' "${out}" | sed -n "/--- script errors in Starhaven's own units/,/--- end of script errors/p" | sed '1d;$d')
+          if [ -n "${errors}" ]; then
+            echo "FAIL: script errors in Starhaven's own units" >&2
+            exit 1
+          fi
+          echo "OK: booted, no failed units, no script errors, signature policy works"
 
   disk-image:
     needs: build
@@ -354,6 +372,10 @@ jobs:
             | ($images | map("sha256-" + (.name | sub("^sha256:"; "")) + ".sig")) as $sigtags
             | ($images + [ .[] | select([.metadata.container.tags[] | IN($sigtags[])] | any) ])
             | .[] | "\(.id) \(.metadata.container.tags | join(","))"' /tmp/versions.json > /tmp/delete.txt
+          # The untagged first pushes of builds 8-10 (same content, reachable by digest only).
+          for id in 1726695253 1727131927 1727235925; do
+            jq -r --argjson id "${id}" '.[] | select(.id == $id and (.metadata.container.tags | length) == 0) | "\(.id) untagged"' /tmp/versions.json >> /tmp/delete.txt
+          done
           echo "to delete:"; cat /tmp/delete.txt
           status=0
           while read -r id tags; do
