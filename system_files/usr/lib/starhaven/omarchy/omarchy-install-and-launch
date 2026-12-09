@@ -3,7 +3,7 @@
 # omarchy:args=<display-name> <packages> <desktop-id>
 # omarchy:examples=omarchy install and launch 'Grok Build' cursor-bin cursor
 # Starhaven replacement (/usr/lib/starhaven/omarchy): as Omarchy's, but a Flatpak
-# is started by its app ID.
+# is started by its app ID and a container app by its exported entry.
 name="${1-}"
 packages="${2-}"
 desktop_id="${3-}"
@@ -13,8 +13,11 @@ if [[ -z $name || -z $packages || -z $desktop_id ]]; then
 fi
 source /usr/lib/starhaven/pkg.sh
 read -r -d '' -a package_list <<<"$packages" || true
-if starhaven_route "${package_list[0]}" && [[ $ROUTE == flatpak ]]; then
-  desktop_id=$TARGET
+if starhaven_route "${package_list[0]}"; then
+  case $ROUTE in
+    flatpak) desktop_id=$TARGET ;;
+    aur) desktop_id=$STARHAVEN_BOX-$desktop_id ;;
+  esac
 fi
 printf -v install_message '%q' "Installing ${name}..."
 printf -v desktop_id_arg '%q' "$desktop_id"

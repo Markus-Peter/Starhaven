@@ -1,12 +1,5 @@
 #!/bin/bash
-# omarchy:summary=AUR picker (Starhaven: not available on the read-only system yet)
-# Starhaven replacement (/usr/lib/starhaven/omarchy).
-cat <<'TEXT'
-The AUR is not available on Starhaven: the system image is read-only.
-
-  - Apps:      Install > Package opens Bazaar (Flathub)
-  - Coming:    an Arch container (Distrobox) for AUR-only apps
-  - System:    packages for everyone go into the image's package list
-TEXT
-echo
-read -rsn1 -p "Press any key to close."
+# omarchy:summary=Install an AUR or Arch package into the Arch container (Starhaven)
+# Starhaven replacement (/usr/lib/starhaven/omarchy): the system image is
+# read-only, so these packages live in a Distrobox container. See starhaven-aur.
+exec starhaven-aur pick

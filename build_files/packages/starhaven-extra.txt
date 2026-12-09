@@ -25,7 +25,7 @@ qemu-guest-agent
 spice-vdagent
 
 # stage 4b
-claude-desktop         # Claude Desktop in the image, as in Valhalla
+# (Claude Desktop is not shipped: licence. Install > AI > Desktop downloads it from Anthropic.)
 github-cli
 alacritty
 ghostty

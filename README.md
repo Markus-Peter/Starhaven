@@ -3,7 +3,7 @@
 An immutable Arch Linux image (bootc) with the Omarchy desktop (Hyprland).
 Sibling of the Fedora Atomic KDE image Gladsheim.
 
-> **Prototype, stage 4b.** Contains a test user `starhaven` / `starhaven`
+> **Prototype, stage 5b.** Contains a test user `starhaven` / `starhaven`
 > (SSH is key-only). Do not install on real hardware yet.
 
 ## Stages
@@ -14,8 +14,11 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 | 2 | CI publishes to GHCR (rechunked), `bootc switch` from the registry | done |
 | 3 | Plain Hyprland, login, PipeWire, NetworkManager | done |
 | 4 | Omarchy (pinned) as the desktop, one Omarchy theme, Flathub | done |
-| 4b | Omarchy's update/package commands made image-aware, Bazaar, firewall (ufw + gufw), placeholder branding | in progress |
-| 5 | Software lists per spin, TUXEDO drivers | - |
+| 4b | Omarchy's update/package commands made image-aware, Bazaar, firewall (ufw + gufw), placeholder branding | done |
+| 4c | Signed images (cosign), background updates | done |
+| 5a | Software in the image (Steam, developer tools, virtual machines) | done |
+| 5b | One app table with editions; apps from the vendor into the home folder, Homebrew, Arch container, Podman | in progress |
+| 5c | Hardware spins: TUXEDO drivers, ROG | - |
 | 6 | Installer ISO, first-boot user setup instead of the test user | - |
 
 ## How it is built
@@ -27,7 +30,10 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 | `build_files/pacman/repos.conf` | package sources: Omarchy's stable channel |
 | `build_files/packages/base.txt` | the minimal bootable system |
 | `build_files/packages/omarchy-excluded.txt` | what of Omarchy's own package list is left out |
-| `build_files/packages/starhaven-extra.txt` | what is added on top |
+| `build_files/packages/starhaven-extra.txt` | system plumbing added on top |
+| `apps/apps.tsv` | **the app table**: where every app comes from, per edition (`apps/README.md` is its readable form) |
+| `tools/apps.py` | generates `build_files/generated/<edition>/` (image packages, install routes, menu) from the table |
+| `build_files/packages/not-redistributable.txt` | packages that must never be in the image (licence); the build fails on them |
 | `build_files/steps/NN-*.sh` | build steps, run in order |
 | `build_files/bootc-rootfs.sh` | final bootc filesystem layout (runs last) |
 | `system_files/` | static files copied into the image |
@@ -48,10 +54,18 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 
 - **Omarchy on a read-only system:** its package and update commands are replaced
   (`system_files/usr/lib/starhaven/omarchy`, originals kept in `/usr/lib/starhaven/omarchy-original`).
-  Update = `bootc upgrade` + `flatpak update`. Install > Package opens **Bazaar** (Flathub,
-  installed at first boot). Other installs follow `/usr/share/starhaven/routes.tsv`:
-  Flathub, the official installer into the home folder, or Nerd Fonts into the home folder;
-  anything else gets a notice instead of a pacman error. Menu changes: `build_files/menu-patch.json`.
+  Update = `bootc upgrade` + `flatpak update` + apps in the home folder, Homebrew and the Arch container.
+  Install > Package opens **Bazaar** (Flathub, installed at first boot). Menu changes: `build_files/menu-patch.json`.
+- **Apps: one source per app** (`apps/apps.tsv`), in this order: the image only when the app
+  needs the system or works badly in a sandbox; otherwise Flatpak; command-line tools from
+  Homebrew (`starhaven-brew-setup`) or the vendor's installer; apps that exist only as Arch
+  packages in an Arch container (`starhaven-aur`, Distrobox). Menu entries of apps that are
+  already in the image are hidden. Editions: mini < dx < gamer (build argument `EDITION`, default dx).
+- **Not shipped for licence reasons**, installed from the menu into the home folder and kept
+  current (`starhaven-home-app`): Microsoft VS Code, Claude Desktop (Anthropic's signed
+  repository; unsupported outside Debian/Ubuntu), and VSCodium. Google Chrome: Flatpak.
+- **Docker:** none. `docker` is Podman (`podman-docker`, user socket); Install > Development >
+  Database runs databases as Podman Quadlets (systemd user services).
 - **Firewall:** ufw on (incoming closed), GUI: gufw.
 - **Branding:** placeholder Starhaven wordmark and star (`tools/branding.py` → `build_files/branding`)
   on the login screen, bar, About, screensaver and shutdown icon. Omarchy-branded wallpapers removed.

@@ -1,0 +1,127 @@
+# Starhaven apps: the one table that says where every app comes from.
+#
+# tools/apps.py turns it into build_files/generated/<edition>/ (package list for
+# the image, install routes for the menu, menu changes). After editing run:
+#   python3 tools/apps.py generate     (CI fails when this was forgotten)
+#
+# Columns (tab-separated, "-" = empty):
+#   id        unique short name
+#   name      shown in docs
+#   source    image     pacman packages in the system image, from the edition named on
+#             flatpak   Flathub app ID (the default for graphical apps)
+#             home      vendor download into the home folder, kept current (starhaven-home-app)
+#             script    the vendor's own installer, run as the user
+#             brew      Homebrew formula (command-line tools)
+#             aur       Arch container (Distrobox): Omarchy-repo or AUR package, exported to the desktop
+#             nerdfont  Nerd Fonts archive into ~/.local/share/fonts
+#             skip      helper Omarchy installs alongside an app; not needed here
+#             hide      not offered on Starhaven: its menu entries are hidden
+#   target    packages / app ID / app / installer command / formula / font archive
+#   edition   lowest edition that has it: mini < dx < gamer
+#   hardware  all | tuxedo | rog   (hardware spins; only "all" is built so far)
+#   omarchy   the Arch package names Omarchy's scripts ask for (answered by this row)
+#   menu      Omarchy menu entries of this app (hidden when it is in the image or source is "hide")
+#   check     command the app provides (script, brew)
+#   else      image rows, in editions below "edition":
+#             notice (default) | hide | skip | flatpak:<app ID>
+#
+# Rule: image only when the app needs the system (drivers, system services,
+# 32-bit libraries) or works badly in a sandbox; otherwise Flatpak; command-line
+# tools from Homebrew or the vendor's installer; the Arch container last.
+# Not in any image because the licence forbids redistribution: Google Chrome,
+# Microsoft VS Code, Claude Desktop (all three install from the menu instead).
+#id	name	source	target	edition	hardware	omarchy	menu	check	else
+chromium	Chromium	image	chromium	mini	all	-	install.browser.chromium	-	-
+github-cli	GitHub CLI	image	github-cli	mini	all	-	install.cli.github	-	-
+terminals	Alacritty, Ghostty	image	alacritty ghostty	mini	all	-	install.terminal.alacritty install.terminal.ghostty	-	-
+kitty	Kitty	image	kitty	dx	all	kitty	install.terminal.kitty	-	-
+gufw	Firewall (gufw)	image	gufw	mini	all	-	-	-	-
+libyaml	libyaml (Ruby builds)	image	libyaml	mini	all	-	-	-	-
+codecs	GStreamer codecs	image	gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav	mini	all	-	-	-	-
+containers	Distrobox and Podman tools	image	distrobox podman-compose podman-docker fuse-overlayfs	mini	all	-	-	-	-
+app-runtime	Libraries for apps installed into the home folder	image	alsa-lib at-spi2-core gtk3 libnotify libsecret libxtst nss xdg-utils libxkbfile libxss lsof gnupg jq libarchive desktop-file-utils shared-mime-info	mini	all	-	-	-	-
+steam	Steam	image	steam	dx	all	steam	install.gaming.steam	-	flatpak:com.valvesoftware.Steam
+gpu-lib32	32-bit graphics drivers	image	lib32-mesa lib32-vulkan-radeon lib32-vulkan-intel	dx	all	lib32-vulkan-radeon lib32-vulkan-intel	-	-	skip
+gaming-tools	GameMode, MangoHud, Gamescope	image	gamemode lib32-gamemode mangohud lib32-mangohud gamescope	dx	all	gamemode lib32-gamemode mangohud lib32-mangohud gamescope	install.gaming.tools	-	-
+dev-tools	Developer tools	image	git-lfs shellcheck direnv strace glow just python-pip	dx	all	-	-	-	-
+ai-tools	Vulkan tools, nvtop, ONNX Runtime	image	vulkan-tools nvtop onnxruntime-cpu	dx	all	-	-	-	-
+virtualization	virt-manager, libvirt, QEMU	image	virt-manager libvirt qemu-desktop edk2-ovmf swtpm virt-viewer virt-install virtiofsd guestfs-tools dnsmasq nftables openbsd-netcat	dx	all	-	-	-	-
+tailscale	Tailscale	image	tailscale	dx	all	tailscale	install.service.tailscale	-	-
+vpn-tools	WireGuard, OpenVPN, OpenConnect, clevis	image	wireguard-tools networkmanager-openvpn networkmanager-openconnect clevis tpm2-tools	dx	all	-	-	-	-
+printing-hp	HP printers (hplip)	image	hplip	dx	all	-	-	-	-
+sunshine	Sunshine (game streaming host)	image	sunshine	gamer	all	sunshine	-	-	hide
+vscode	VS Code (Microsoft)	home	vscode	mini	all	visual-studio-code-bin	install.editor.vscode	-	-
+vscodium	VSCodium	home	vscodium	mini	all	vscodium	install.editor.vscodium	-	-
+claude-desktop	Claude Desktop	home	claude-desktop	mini	all	claude-desktop	install.ai.desktop.claude	-	-
+claude-code	Claude Code	script	curl -fsSL https://claude.ai/install.sh | bash	mini	all	claude-code	install.ai.cli.claude	claude	-
+opencode	OpenCode	script	curl -fsSL https://opencode.ai/install | bash	mini	all	opencode	install.ai.cli.opencode	opencode	-
+zed	Zed	script	curl -fsSL https://zed.dev/install.sh | sh	mini	all	zed	install.editor.zed	zed	-
+omazed	Omarchy theme helper for Zed	image	omazed	mini	all	-	-	-	-
+firefox	Firefox	flatpak	org.mozilla.firefox	mini	all	firefox	install.browser.firefox	-	-
+brave	Brave	flatpak	com.brave.Browser	mini	all	brave-bin	install.browser.brave	-	-
+zen	Zen Browser	flatpak	app.zen_browser.zen	mini	all	zen-browser-bin	install.browser.zen	-	-
+chrome	Google Chrome	flatpak	com.google.Chrome	mini	all	google-chrome	install.browser.chrome	-	-
+edge	Microsoft Edge	flatpak	com.microsoft.Edge	mini	all	microsoft-edge-stable-bin	install.browser.edge	-	-
+signal	Signal	flatpak	org.signal.Signal	mini	all	signal-desktop	install.service.signal	-	-
+slack	Slack	flatpak	com.slack.Slack	mini	all	slack-desktop	install.service.slack	-	-
+bitwarden	Bitwarden	flatpak	com.bitwarden.desktop	mini	all	bitwarden	install.service.bitwarden	-	-
+dropbox	Dropbox	flatpak	com.dropbox.Client	mini	all	dropbox	install.service.dropbox	-	-
+sublime	Sublime Text	flatpak	com.sublimehq.SublimeText	mini	all	sublime-text-4	install.editor.sublime	-	-
+lm-studio	LM Studio	flatpak	ai.lmstudio.lm-studio	mini	all	lmstudio-bin	install.ai.desktop.lm-studio	-	-
+opencode-desktop	OpenCode Desktop	flatpak	ai.opencode.opencode	mini	all	opencode-desktop	install.ai.desktop.opencode	-	-
+heroic	Heroic Games Launcher	flatpak	com.heroicgameslauncher.hgl	mini	all	heroic-games-launcher-bin epic-games-launcher-bin	install.gaming.heroic install.gaming.epic	-	-
+lutris	Lutris	flatpak	net.lutris.Lutris	mini	all	lutris	install.gaming.lutris	-	-
+retroarch	RetroArch	flatpak	org.libretro.RetroArch	mini	all	retroarch	install.gaming.retroarch	-	-
+minecraft	Minecraft	flatpak	com.mojang.Minecraft	mini	all	minecraft-launcher	install.gaming.minecraft	-	-
+moonlight	Moonlight	flatpak	com.moonlight_stream.Moonlight	mini	all	moonlight-qt	install.gaming.moonlight	-	-
+libreoffice	LibreOffice	flatpak	org.libreoffice.LibreOffice	mini	all	libreoffice-fresh	-	-	-
+obsidian	Obsidian	flatpak	md.obsidian.Obsidian	mini	all	obsidian	-	-	-
+localsend	LocalSend	flatpak	org.localsend.localsend_app	mini	all	localsend	-	-	-
+pinta	Pinta	flatpak	com.github.PintaProject.Pinta	mini	all	pinta	-	-	-
+helix	Helix	brew	helix	mini	all	helix	install.editor.helix	hx	-
+vim	Vim	brew	vim	mini	all	vim	install.editor.vim	vim	-
+codex	Codex CLI	brew	codex	mini	all	openai-codex	install.ai.cli.codex	codex	-
+ollama	Ollama	brew	ollama	mini	all	ollama ollama-rocm ollama-cuda	install.ai.cli.ollama	ollama	-
+brave-origin	Brave Origin	aur	brave-origin-bin	mini	all	brave-origin-bin	install.browser.brave-origin	-	-
+ladybird	Ladybird	aur	ladybird-bin	mini	all	ladybird-bin	install.browser.ladybird	-	-
+notion	Notion	aur	notion-desktop	mini	all	notion-desktop	install.service.notion	-	-
+cursor	Grok Build (editor)	aur	cursor-bin	mini	all	cursor-bin	install.editor.cursor	-	-
+amp-desktop	Amp Desktop	aur	amp-desktop-bin	mini	all	amp-desktop-bin	install.ai.desktop.amp	-	-
+antigravity	Antigravity Desktop	aur	antigravity	mini	all	antigravity	install.ai.desktop.antigravity	-	-
+chatgpt	ChatGPT Desktop	aur	openai-codex-desktop	mini	all	openai-codex-desktop	install.ai.desktop.chatgpt	-	-
+grok-bot	Grok Bot	aur	grok-bot	mini	all	grok-bot	install.ai.desktop.grok-bot	-	-
+perplexity	Perplexity	aur	perplexity	mini	all	perplexity	install.ai.desktop.perplexity	-	-
+amp-cli	Amp	aur	amp-cli	mini	all	amp-cli	install.ai.cli.amp	-	-
+antigravity-cli	Antigravity CLI	aur	antigravity-cli	mini	all	antigravity-cli	install.ai.cli.antigravity	-	-
+copilot-cli	GitHub Copilot CLI	aur	github-copilot-cli	mini	all	github-copilot-cli	install.ai.cli.copilot	-	-
+crush	Crush	aur	crush-bin	mini	all	crush-bin	install.ai.cli.crush	-	-
+cursor-cli	Cursor CLI	aur	cursor-cli	mini	all	cursor-cli	install.ai.cli.cursor	-	-
+deepseek	DeepSeek Harness	aur	deepseek-dsh	mini	all	deepseek-dsh	install.ai.cli.deepseek	-	-
+devin	Devin	aur	devin-cli	mini	all	devin-cli	install.ai.cli.devin	-	-
+freebuff	Freebuff	aur	freebuff	mini	all	freebuff	install.ai.cli.freebuff	-	-
+grok-cli	Grok Build CLI	aur	grok-cli	mini	all	grok-cli	install.ai.cli.grok	-	-
+kilo	Kilo	aur	kilocode-cli	mini	all	kilocode-cli	install.ai.cli.kilo	-	-
+kimi	Kimi Code	aur	kimi-code	mini	all	kimi-code	install.ai.cli.kimi	-	-
+minimax	MiniMax Code	aur	minimax-code	mini	all	minimax-code	install.ai.cli.minimax	-	-
+muse	Muse Code	aur	muse-code	mini	all	muse-code	install.ai.cli.muse	-	-
+oh-my-pi	Oh My Pi	aur	oh-my-pi	mini	all	oh-my-pi	install.ai.cli.oh-my-pi	-	-
+ori	Ori	aur	openrouter-ori	mini	all	openrouter-ori	install.ai.cli.ori	-	-
+qwen	Qwen Code	aur	qwen-code	mini	all	qwen-code	install.ai.cli.qwen	-	-
+basecamp-cli	Basecamp CLI	aur	basecamp-cli	mini	all	basecamp-cli	install.cli.basecamp	-	-
+hey-cli	HEY CLI	aur	hey-cli	mini	all	hey-cli	install.cli.hey	-	-
+cloudflare-cli	Cloudflare CLI	aur	cloudflare-cli	mini	all	cloudflare-cli	install.cli.cloudflare	-	-
+hunk	Hunk	aur	hunk	mini	all	hunk	install.cli.hunk	-	-
+symfony	Symfony CLI	aur	symfony-cli	mini	all	symfony-cli	install.development.php.symfony	-	-
+font-cascadia	Cascadia Mono Nerd Font	nerdfont	CascadiaMono	mini	all	ttf-cascadia-mono-nerd	-	-	-
+font-meslo	Meslo Nerd Font	nerdfont	Meslo	mini	all	ttf-meslo-nerd	-	-	-
+font-fira	Fira Code Nerd Font	nerdfont	FiraCode	mini	all	ttf-firacode-nerd	-	-	-
+font-victor	Victor Mono Nerd Font	nerdfont	VictorMono	mini	all	ttf-victor-mono-nerd	-	-	-
+font-bitstream	Bitstream Vera Nerd Font	nerdfont	BitstreamVeraSansMono	mini	all	ttf-bitstream-vera-mono-nerd	-	-	-
+font-iosevka	Iosevka Nerd Font	nerdfont	Iosevka	mini	all	ttf-iosevka-nerd	-	-	-
+helpers	Helpers not needed on Starhaven	skip	-	mini	all	bitwarden-cli dropbox-cli libappindicator python-gpgme umu-launcher wine-staging wine-mono wine-gecko winetricks python-protobuf	-	-	-
+1password	1Password	hide	-	mini	all	1password 1password-cli	install.service.1password	-	-
+nordvpn	NordVPN	hide	-	mini	all	nordvpn-bin	install.service.nordvpn	-	-
+once	ONCE (needs a system service)	hide	-	mini	all	once-bin	install.service.once	-	-
+xbox-controllers	Xbox controllers (kernel module; hardware spins)	hide	-	mini	all	-	install.gaming.xbox-controllers	-	-
+emacs	Emacs (Omarchy integration not ported yet)	hide	-	mini	all	omarchy-emacs	install.editor.emacs	-	-
+china-apps	DingTalk, WeChat	hide	-	mini	all	dingtalk-bin wechat-bin	install.service.dingtalk install.service.wechat	-	-

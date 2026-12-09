@@ -1,8 +1,35 @@
 {
-  "update.omarchy": {"label": "System", "icon": "", "iconFont": null},
-  "update.channel": {"when": "false"},
-  "appearance.branding": {"icon": "", "iconFont": null},
-  "install.package": {"label": "Apps (Bazaar)"},
-  "remove.package": {"label": "Apps (Bazaar)"},
-  "install.aur": {"label": "AUR (not available)"}
+  "update.omarchy": {
+    "label": "System",
+    "icon": "",
+    "iconFont": null
+  },
+  "update.channel": {
+    "when": "false"
+  },
+  "appearance.branding": {
+    "icon": "",
+    "iconFont": null
+  },
+  "install.package": {
+    "label": "Apps (Bazaar)"
+  },
+  "remove.package": {
+    "label": "Apps (Bazaar)"
+  },
+  "install.aur": {
+    "label": "AUR (Arch container)"
+  },
+  "install.development.docker-dbs": {
+    "label": "Database (Podman)"
+  },
+  "install.editor.vscode": {
+    "label": "VS Code (Microsoft)"
+  },
+  "install.editor.vscodium": {
+    "_after": "install.editor.vscode",
+    "label": "VSCodium",
+    "disabled": "omarchy-pkg-present vscodium",
+    "action": "omarchy-launch-floating-terminal-with-presentation 'echo Installing VSCodium...; omarchy-pkg-add vscodium && (setsid uwsm-app -- gtk-launch codium >/dev/null 2>&1 &)'"
+  }
 }

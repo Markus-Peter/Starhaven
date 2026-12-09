@@ -1,4 +1,4 @@
-# Starhaven - stage 4 prototype: immutable Arch Linux (bootc) with the Omarchy desktop.
+# Starhaven - prototype: immutable Arch Linux (bootc) with the Omarchy desktop.
 #
 #   bootstrap     a throw-away Arch container fills an empty root with `base`
 #                 from Omarchy's stable channel (build_files/pacman/repos.conf)
@@ -7,6 +7,7 @@
 #   system        the OS image: build_files/steps/NN-*.sh in order
 #
 # Pinned inputs: build_files/versions.env. Package lists: build_files/packages/.
+# Apps: apps/apps.tsv -> build_files/generated/<edition>/ (tools/apps.py).
 # bootc construction after bootcrew/mono.
 
 ARG ARCH_TOOL_IMAGE=docker.io/archlinux/archlinux:latest
@@ -36,11 +37,13 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     /ctx/build_files/build-bootc.sh
 
 FROM stable-base AS system
+# Edition: which apps of apps/apps.tsv are in the image (build_files/generated/<edition>/).
+ARG EDITION=dx
 COPY --from=bootc-builder /output /
 RUN --mount=type=tmpfs,dst=/tmp --mount=type=tmpfs,dst=/root \
     --mount=type=tmpfs,dst=/etc/pacman.d/gnupg \
     --mount=type=bind,from=ctx,source=/,target=/ctx \
-    /ctx/build_files/build.sh
+    EDITION=${EDITION} /ctx/build_files/build.sh
 
 # Final filesystem layout in its own RUN: it replaces /root with a symlink,
 # so /root must not be a tmpfs mount here.

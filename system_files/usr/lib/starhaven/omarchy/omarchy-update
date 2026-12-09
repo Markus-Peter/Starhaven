@@ -1,5 +1,5 @@
 #!/bin/bash
-# omarchy:summary=Update Starhaven: the system image (bootc) and Flatpak apps
+# omarchy:summary=Update Starhaven: the system image (bootc), Flatpak apps, apps in the home folder, Homebrew and the Arch container
 # omarchy:alias=omarchy up
 # omarchy:examples=omarchy update
 # omarchy:requires-sudo=true
@@ -18,6 +18,23 @@ echo
 bold "Flatpak apps"
 flatpak update --system --noninteractive -y || true
 flatpak update --user --noninteractive -y 2>/dev/null || true
+
+# Apps in the home folder (VS Code, VSCodium, Claude Desktop), Homebrew, the Arch container.
+if [[ -n $(starhaven-home-app list 2>/dev/null) ]]; then
+  echo
+  bold "Apps in your home folder"
+  starhaven-home-app update || true
+fi
+if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+  echo
+  bold "Homebrew"
+  /home/linuxbrew/.linuxbrew/bin/brew update --quiet && /home/linuxbrew/.linuxbrew/bin/brew upgrade || true
+fi
+if [[ -e ${XDG_STATE_HOME:-$HOME/.local/state}/starhaven/aur/.ready ]]; then
+  echo
+  bold "Arch container"
+  starhaven-aur upgrade || true
+fi
 
 echo
 if (( image_status != 0 )); then

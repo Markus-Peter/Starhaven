@@ -8,6 +8,9 @@ source /ctx/build_files/versions.env
 # NetworkManager owns networking (resolved stays for DNS).
 systemctl disable systemd-networkd.service systemd-networkd.socket 2>/dev/null || true
 systemctl enable NetworkManager.service bluetooth.service
+# Nothing waits for networkd: NetworkManager owns the network, and services that
+# need the internet wait for it themselves (flatpak-setup).
+systemctl mask systemd-networkd-wait-online.service
 
 # Audio for every user session.
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service

@@ -1,0 +1,14 @@
+#!/bin/bash
+# omarchy:summary=Install Zed Editor and configure it with the current Omarchy theme
+# Starhaven replacement (/usr/lib/starhaven/omarchy): Zed comes from its own
+# installer (into ~/.local); Omarchy's theme helper is used when it is there.
+
+echo "Installing Zed Editor..."
+omarchy-pkg-add zed || exit 1
+
+# Apply Omarchy theme to Zed
+if command -v omazed >/dev/null; then
+  omazed setup
+fi
+
+setsid uwsm-app -- gtk-launch dev.zed.Zed >/dev/null 2>&1 &

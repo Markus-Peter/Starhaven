@@ -1,0 +1,11 @@
+# Packages that must never be in the image: their licence does not allow
+# passing them on. 70-apps.sh fails the build if one is installed.
+# They are offered from the Install menu instead (downloaded from the vendor).
+google-chrome            # Google Chrome terms
+visual-studio-code-bin   # Microsoft VS Code licence: "may not share, publish ... the software"
+claude-desktop           # proprietary, Anthropic's terms; no redistribution grant
+1password                # proprietary
+1password-cli
+spotify
+typora
+superwhisper-bin

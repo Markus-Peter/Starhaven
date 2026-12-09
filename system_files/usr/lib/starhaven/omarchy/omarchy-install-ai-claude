@@ -1,0 +1,17 @@
+#!/bin/bash
+# omarchy:summary=Install the Claude desktop app
+# Starhaven replacement (/usr/lib/starhaven/omarchy): the app is not shipped in
+# the image; it is downloaded from Anthropic's own package repository into the
+# home folder and kept current by `omarchy-update` (starhaven-home-app).
+set -euo pipefail
+
+echo "Installing Claude..."
+echo "Note: Anthropic supports the Linux app on Debian and Ubuntu only; on Starhaven it runs unsupported."
+echo
+omarchy-pkg-add-curated claude-desktop
+
+echo "Opening Claude..."
+setsid uwsm-app -- "$HOME/.local/bin/claude-desktop" >/dev/null 2>&1 &
+
+echo ""
+echo "Claude has been installed."

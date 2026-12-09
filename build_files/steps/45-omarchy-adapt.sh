@@ -2,7 +2,7 @@
 # Stage 4b: make Omarchy fit a read-only system image.
 #  - package and update commands go to bootc / Flathub / the user's home
 #    (system_files/usr/lib/starhaven/omarchy, routes in /usr/share/starhaven/routes.tsv)
-#  - menu labels and entries that do not apply (build_files/menu-patch.json)
+#    (the menu itself: 70-apps.sh)
 set -xeuo pipefail
 
 overrides=/usr/lib/starhaven/omarchy
@@ -25,12 +25,9 @@ for script in "${overrides}"/*; do
 done
 ls -la /usr/share/omarchy/bin | head -5 || true
 
-# Menu
-menu=$(find /usr/share/omarchy -name omarchy-menu.jsonc -path '*default/omarchy/*' | head -1)
-test -n "${menu}"
-python3 /ctx/build_files/menu-patch.py "${menu}" /ctx/build_files/menu-patch.json
-
-# Omarchy's channel switcher rewrites pacman.conf; not on an image.
-test -f /usr/share/starhaven/routes.tsv
+# Install routes for this edition (apps/apps.tsv -> tools/apps.py).
+install -D -m 0644 "/ctx/build_files/generated/${EDITION}/routes.tsv" /usr/share/starhaven/routes.tsv
+echo "${EDITION}" > /usr/share/starhaven/edition
+# The menu is patched in 70-apps.sh, once every package is in.
 
 systemctl enable starhaven-flatpak-setup.service starhaven-image-status.service

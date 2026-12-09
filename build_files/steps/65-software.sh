@@ -1,27 +1,38 @@
 #!/usr/bin/env bash
-# Stage 5: software in the image beyond Omarchy (packages/starhaven-software.txt).
+# Software in the image beyond Omarchy, for this edition:
+# build_files/generated/<edition>/software.txt, generated from apps/apps.tsv.
 set -xeuo pipefail
 
 # shellcheck disable=SC1091
 source /ctx/build_files/lib.sh
 
-mapfile -t software < <(pkglist /ctx/build_files/packages/starhaven-software.txt)
+mapfile -t software < <(pkglist "/ctx/build_files/generated/${EDITION}/software.txt")
+test "${#software[@]}" -gt 5
 pacman -S --needed --noconfirm "${software[@]}"
 for p in "${software[@]}"; do pacman -Q "${p}"; done
+pacman -S --clean --noconfirm
 
 # Exactly one kernel stays (80-initramfs checks again).
 test "$(pacman -Qq | grep -cxE 'linux(-lts|-zen|-hardened)?')" = 1
 
-# libvirt: socket-activated; wheel users join the libvirt (and gamemode) groups
-# at boot (starhaven-groups.service), also users that arrive via bootc switch.
-systemctl enable libvirtd.socket starhaven-groups.service
-getent group libvirt
-getent group gamemode || echo "note: no gamemode group"
+has() { pacman -Q "$1" >/dev/null 2>&1; }
 
-systemctl enable tailscaled.service
+# Wheel users join the groups the image's tools expect at boot
+# (starhaven-groups.service), also users that arrive via bootc switch.
+systemctl enable starhaven-groups.service
 
-# Steam comes from the image now, not Flathub.
-if grep -q '^steam	' /usr/share/starhaven/routes.tsv; then exit 1; fi
+# libvirt: socket-activated.
+if has libvirt; then
+    systemctl enable libvirtd.socket
+    getent group libvirt
+fi
+if has tailscale; then
+    systemctl enable tailscaled.service
+fi
 
-pacman -Q > /usr/share/starhaven/packages.txt
-wc -l /usr/share/starhaven/packages.txt
+# Podman answers `docker` (podman-docker); no reminder on every call.
+if has podman-docker; then
+    install -d /etc/containers
+    touch /etc/containers/nodocker
+    docker --version
+fi

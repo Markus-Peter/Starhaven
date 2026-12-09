@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 members=$(getent group wheel | cut -d: -f4 | tr ',' ' ')
-for group in libvirt gamemode; do
+for group in libvirt gamemode kvm; do
   getent group "${group}" >/dev/null || continue
   for user in ${members}; do
     id -nG "${user}" | tr ' ' '\n' | grep -qx "${group}" || gpasswd -a "${user}" "${group}"

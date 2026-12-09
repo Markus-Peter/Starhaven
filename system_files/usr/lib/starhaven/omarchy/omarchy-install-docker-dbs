@@ -1,0 +1,56 @@
+#!/bin/bash
+# omarchy:summary=Run one of the supported development databases as a Podman container (a systemd user service)
+# Starhaven replacement (/usr/lib/starhaven/omarchy): no Docker daemon on the
+# image. Each database is a Quadlet (~/.config/containers/systemd/<name>.container):
+# it starts with your session, listens on 127.0.0.1 only and keeps its data in
+# a named volume. Manage with: systemctl --user status|stop|start <name>
+# Same images, ports and development logins as Omarchy's Docker version.
+
+options=("MySQL" "PostgreSQL" "Redis" "MongoDB" "MariaDB" "MSSQL")
+units=$HOME/.config/containers/systemd
+
+if (( $# == 0 )); then
+  header=$(omarchy-i18n docker.selectDatabase 2>/dev/null) || header="Select database"
+  choices=$(printf "%s\n" "${options[@]}" | gum choose --header "$header") || exit 130
+else
+  choices="$@"
+fi
+
+# quadlet <name> <description> <image> <port> <volume:path> <KEY=value>...
+quadlet() {
+  local name=$1 description=$2 image=$3 port=$4 volume=$5 env
+  shift 5
+  mkdir -p "$units"
+  {
+    printf '[Unit]\nDescription=%s (development database)\n\n' "$description"
+    printf '[Container]\nImage=%s\nContainerName=%s\nPublishPort=127.0.0.1:%s:%s\nVolume=%s\n' \
+      "$image" "$name" "$port" "$port" "$volume"
+    for env in "$@"; do printf 'Environment=%s\n' "$env"; done
+    printf '\n[Service]\nRestart=always\nTimeoutStartSec=900\n\n[Install]\nWantedBy=default.target\n'
+  } >"$units/$name.container"
+  systemctl --user daemon-reload
+  echo "Starting $description (the first start downloads its image)..."
+  if systemctl --user start "$name.service"; then
+    echo "$description is running on 127.0.0.1:$port (service: $name)."
+  else
+    echo "$description did not start. See: journalctl --user -u $name" >&2
+    return 1
+  fi
+}
+
+if [[ -n $choices ]]; then
+  for db in $choices; do
+    echo "Installing $db..."
+    case $db in
+    MySQL) quadlet mysql8 "MySQL 8.4" docker.io/library/mysql:8.4 3306 mysql8-data:/var/lib/mysql MYSQL_ROOT_PASSWORD= MYSQL_ALLOW_EMPTY_PASSWORD=true ;;
+    PostgreSQL) quadlet postgres18 "PostgreSQL 18" docker.io/library/postgres:18 5432 postgres18-data:/var/lib/postgresql POSTGRES_HOST_AUTH_METHOD=trust ;;
+    MariaDB) quadlet mariadb11 "MariaDB 11.8" docker.io/library/mariadb:11.8 3306 mariadb11-data:/var/lib/mysql MARIADB_ROOT_PASSWORD= MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=true ;;
+    Redis) quadlet redis "Redis 7" docker.io/library/redis:7 6379 redis-data:/data ;;
+    MongoDB) quadlet mongodb "MongoDB" docker.io/library/mongo:noble 27017 mongodb-data:/data/db MONGO_INITDB_ROOT_USERNAME=admin MONGO_INITDB_ROOT_PASSWORD=admin123 ;;
+    MSSQL) quadlet mssql "SQL Server 2022" mcr.microsoft.com/mssql/server:2022-CU12-ubuntu-22.04 1433 mssql-data:/var/opt/mssql MSSQL_PID=Developer ACCEPT_EULA=Y "MSSQL_SA_PASSWORD=@dmin123" ;;
+    *) echo "Unknown database: $db" >&2 ;;
+    esac
+  done
+else
+  echo "No databases selected for installation."
+fi

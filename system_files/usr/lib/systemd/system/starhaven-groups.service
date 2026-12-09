@@ -1,5 +1,6 @@
 # Adds every member of wheel (administrators) to the groups the image's tools
-# expect: libvirt (virt-manager without password prompts), gamemode.
+# expect: libvirt (virt-manager without password prompts), gamemode, kvm
+# (virtual machines started by apps in the home folder).
 [Unit]
 Description=Starhaven: add administrators to the libvirt and gamemode groups
 After=systemd-sysusers.service

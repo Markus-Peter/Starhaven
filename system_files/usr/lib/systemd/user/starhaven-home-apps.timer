@@ -1,0 +1,10 @@
+[Unit]
+Description=Starhaven: check once a day for new versions of apps in the home folder
+
+[Timer]
+OnStartupSec=10min
+OnUnitInactiveSec=24h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

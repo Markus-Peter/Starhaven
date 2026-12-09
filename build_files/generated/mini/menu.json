@@ -1,0 +1,35 @@
+{
+  "install.browser.chromium": {
+    "when": "false"
+  },
+  "install.cli.github": {
+    "when": "false"
+  },
+  "install.editor.emacs": {
+    "when": "false"
+  },
+  "install.gaming.xbox-controllers": {
+    "when": "false"
+  },
+  "install.service.1password": {
+    "when": "false"
+  },
+  "install.service.dingtalk": {
+    "when": "false"
+  },
+  "install.service.nordvpn": {
+    "when": "false"
+  },
+  "install.service.once": {
+    "when": "false"
+  },
+  "install.service.wechat": {
+    "when": "false"
+  },
+  "install.terminal.alacritty": {
+    "when": "false"
+  },
+  "install.terminal.ghostty": {
+    "when": "false"
+  }
+}

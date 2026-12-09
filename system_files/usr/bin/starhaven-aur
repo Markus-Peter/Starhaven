@@ -1,0 +1,125 @@
+#!/bin/bash
+# starhaven-aur: apps that exist only as Arch packages (Omarchy's repository or
+# the AUR) run in an Arch Linux container (Distrobox), since the system image is
+# read-only. Their launcher entries and commands are exported to the desktop.
+#
+#   starhaven-aur install <package...>   set the container up if needed, install, export
+#   starhaven-aur remove <package...>
+#   starhaven-aur pick                   ask for a package name, then install (Install > AUR)
+#   starhaven-aur upgrade                update everything in the container
+#   starhaven-aur setup | shell | list
+set -uo pipefail
+
+BOX=starhaven-arch
+IMAGE=docker.io/archlinux/archlinux:latest
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/starhaven/aur
+
+(( EUID != 0 )) || { echo "Run this as your own user, without sudo." >&2; exit 1; }
+in_box() {
+  local tty=()
+  [[ -t 0 ]] || tty=(--no-tty)
+  distrobox enter "${tty[@]}" --name "$BOX" -- "$@"
+}
+box_exists() { podman container exists "$BOX" 2>/dev/null; }
+
+setup() {
+  mkdir -p "$STATE"
+  if ! box_exists; then
+    echo "Creating the Arch container '$BOX' (once; downloads about 500 MB)..."
+    distrobox create --yes --name "$BOX" --image "$IMAGE" --additional-packages "base-devel git" || return 1
+  fi
+  [[ -e $STATE/.ready ]] && return 0
+  echo "Preparing the container (package keys, Omarchy's repository, yay)..."
+  in_box bash -euc '
+    sudo pacman-key --init
+    # The Omarchy package keys come from the host image.
+    sudo cp /run/host/usr/share/pacman/keyrings/omarchy* /usr/share/pacman/keyrings/
+    sudo pacman-key --populate archlinux omarchy
+    if ! grep -q "^\[omarchy\]" /etc/pacman.conf; then
+      printf "\n[omarchy]\nSigLevel = Required DatabaseOptional\nServer = https://pkgs.omarchy.org/stable/\$arch\n" | sudo tee -a /etc/pacman.conf >/dev/null
+    fi
+    sudo pacman -Syu --noconfirm --needed base-devel git
+    if ! command -v yay >/dev/null; then
+      rm -rf /tmp/yay-bin && git clone --depth=1 https://aur.archlinux.org/yay-bin.git /tmp/yay-bin
+      cd /tmp/yay-bin && makepkg -si --noconfirm
+    fi
+  ' || { echo "Setting up the container failed." >&2; return 1; }
+  touch "$STATE/.ready"
+}
+
+# Launcher entries of a package; a package without any gets its commands instead.
+export_package() {
+  in_box bash -uc '
+    pkg=$1
+    mapfile -t apps < <(pacman -Qlq "$pkg" | grep -E "^/usr/share/applications/[^/]+\.desktop$")
+    if (( ${#apps[@]} )); then
+      for app in "${apps[@]}"; do distrobox-export --app "$app" >/dev/null && echo "  in the app launcher: $(basename "$app" .desktop)"; done
+    else
+      mapfile -t bins < <(pacman -Qlq "$pkg" | grep -E "^/usr/bin/[^/]+$" | head -n 10)
+      for bin in "${bins[@]}"; do distrobox-export --bin "$bin" --export-path "$HOME/.local/bin" >/dev/null && echo "  command: $(basename "$bin")"; done
+    fi
+  ' _ "$1"
+}
+unexport_package() {
+  in_box bash -uc '
+    pkg=$1
+    for app in $(pacman -Qlq "$pkg" | grep -E "^/usr/share/applications/[^/]+\.desktop$"); do distrobox-export --app "$app" --delete >/dev/null 2>&1; done
+    for bin in $(pacman -Qlq "$pkg" | grep -E "^/usr/bin/[^/]+$" | head -n 10); do distrobox-export --bin "$bin" --export-path "$HOME/.local/bin" --delete >/dev/null 2>&1; done
+    true
+  ' _ "$1"
+}
+
+install() {
+  local pkg status=0
+  setup || return 1
+  for pkg in "$@"; do
+    [[ $pkg =~ ^[a-zA-Z0-9@._+-]+$ ]] || { echo "Not a package name: $pkg" >&2; status=1; continue; }
+    echo "Installing $pkg in the Arch container..."
+    if in_box yay -S --needed --noconfirm "$pkg"; then
+      export_package "$pkg"
+      touch "$STATE/$pkg"
+    else
+      echo "Could not install $pkg." >&2
+      status=1
+    fi
+  done
+  return $status
+}
+
+remove() {
+  local pkg
+  box_exists || return 0
+  for pkg in "$@"; do
+    [[ $pkg =~ ^[a-zA-Z0-9@._+-]+$ ]] || continue
+    unexport_package "$pkg"
+    in_box yay -Rns --noconfirm "$pkg"
+    rm -f "$STATE/$pkg"
+  done
+}
+
+case ${1:-} in
+  setup) setup ;;
+  install) shift; (( $# )) || { echo "Usage: starhaven-aur install <package...>" >&2; exit 1; }; install "$@" ;;
+  remove) shift; remove "$@" ;;
+  upgrade) box_exists && in_box yay -Syu --noconfirm ;;
+  shell) setup && distrobox enter --name "$BOX" ;;
+  list) ls "$STATE" 2>/dev/null ;;
+  pick)
+    cat <<'TEXT'
+AUR and Arch packages run in an Arch Linux container on Starhaven.
+Apps appear in the app launcher, commands in ~/.local/bin.
+Package names: https://aur.archlinux.org/packages
+TEXT
+    echo
+    if command -v gum >/dev/null; then pkg=$(gum input --placeholder "package name, e.g. spotify") || exit 130
+    else read -r -p "Package name: " pkg; fi
+    [[ -n ${pkg// /} ]] || exit 0
+    # shellcheck disable=SC2086
+    install $pkg
+    status=$?
+    echo
+    read -rsn1 -p "Press any key to close."
+    exit $status
+    ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

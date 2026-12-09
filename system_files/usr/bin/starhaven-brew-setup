@@ -1,0 +1,30 @@
+#!/bin/bash
+# starhaven-brew-setup: put Homebrew into /home/linuxbrew/.linuxbrew (its standard
+# place on Linux, so prebuilt "bottles" work). Homebrew is for command-line
+# tools that are not in the image; it lives outside the image and survives updates.
+# Run on first use by the Install menu (route "brew"), or by hand.
+set -uo pipefail
+
+prefix=/home/linuxbrew/.linuxbrew
+brew=$prefix/bin/brew
+
+(( EUID != 0 )) || { echo "Run this as your own user, without sudo." >&2; exit 1; }
+[[ -x $brew ]] && exit 0
+
+echo "Setting up Homebrew (once, about a minute)..."
+if [[ ! -w /home/linuxbrew ]]; then
+  # The image creates /home/linuxbrew for the first user; other users need sudo once.
+  sudo install -d -o "$(id -u)" -g "$(id -g)" /home/linuxbrew || exit 1
+fi
+mkdir -p "$prefix"/{bin,etc,include,lib,opt,sbin,share,var/homebrew/linked,Cellar,Caskroom} || exit 1
+if [[ ! -d $prefix/Homebrew/.git ]]; then
+  rm -rf "$prefix/Homebrew"
+  git clone --quiet --depth=1 https://github.com/Homebrew/brew "$prefix/Homebrew" || { echo "Could not download Homebrew." >&2; exit 1; }
+fi
+ln -sfn ../Homebrew/bin/brew "$brew"
+
+export HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1
+"$brew" update --force --quiet || { echo "Homebrew could not fetch its package list." >&2; exit 1; }
+"$brew" analytics off >/dev/null 2>&1 || true
+echo "Homebrew is ready: $("$brew" --version | head -n 1)"
+echo "New terminals find its commands on their own; in this one run: eval \"\$($brew shellenv)\""

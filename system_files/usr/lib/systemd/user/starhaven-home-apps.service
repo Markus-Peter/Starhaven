@@ -1,0 +1,8 @@
+[Unit]
+Description=Starhaven: update apps in the home folder (VS Code, VSCodium, Claude Desktop)
+ConditionPathExistsGlob=%h/.local/share/starhaven/apps/*/current
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/starhaven-home-app update --quiet
+Nice=10
