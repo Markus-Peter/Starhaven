@@ -4,25 +4,27 @@ on:
   push:
     branches: [probe]
 jobs:
-  home-apps:
+  boot-steps:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Checksum enforcement, latest, remove
+        with:
+          ref: stage-boot
+      - name: Run the new build steps inside the published image
         run: |
           set +e
-          sudo apt-get update -qq && sudo apt-get install -y -qq libarchive-tools jq gnupg desktop-file-utils >/dev/null
-          export HOME=/tmp/home; mkdir -p $HOME
-          s="bash probe/starhaven-home-app"
-          for app in vscodium vscode claude-desktop; do $s latest $app; echo "latest: $?"; done
-          echo "=== tampered checksum must fail"
-          sed 's/check_sha256 "$work\/payload" "$SHA256"/check_sha256 "$work\/payload" "0000000000000000000000000000000000000000000000000000000000000000"/' probe/starhaven-home-app > /tmp/bad
-          grep -c 0000000000 /tmp/bad
-          HOME=/tmp/home2 bash /tmp/bad --quiet install vscodium; echo "tampered install exit: $?"; ls -la /tmp/home2/.local/bin /tmp/home2/.local/share/starhaven/apps/vscodium 2>&1
-          echo "=== wrong key fingerprint must fail"
-          sed 's/^CLAUDE_KEY_FINGERPRINT=.*/CLAUDE_KEY_FINGERPRINT=0000000000000000000000000000000000000000/' probe/starhaven-home-app > /tmp/bad2
-          HOME=/tmp/home3 bash /tmp/bad2 latest claude-desktop; echo "wrong fingerprint exit: $?"
-          echo "=== install + remove"
-          $s --quiet install vscodium; echo "install: $?"; $s present vscodium; echo "present: $?"
-          $s remove vscodium; $s present vscodium; echo "present after remove: $?"; ls -la $HOME/.local/share/applications $HOME/.local/bin 2>&1
+          cat > /tmp/in.sh <<'EOS'
+          set -x
+          ls /usr/lib/plymouth/ | head -30
+          ls /usr/lib/dracut/modules.d | grep -i plym
+          cat /usr/lib/systemd/system/greetd.service
+          cat /etc/plymouth/plymouthd.conf; plymouth-set-default-theme
+          ls /usr/share/plymouth/themes
+          cat /usr/share/plymouth/themes/spinner/spinner.plymouth
+          cp -a /ctx/system_files/. /
+          bash /ctx/build_files/steps/75-boot.sh; echo "STEP75 exit: $?"
+          bash /ctx/build_files/steps/80-initramfs.sh; echo "STEP80 exit: $?"
+          bootc container lint --no-truncate 2>&1 | tail -15; echo "LINT exit: $?"
+          EOS
+          sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp ghcr.io/markus-peter/starhaven:latest bash /in.sh
