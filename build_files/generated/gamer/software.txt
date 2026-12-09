@@ -66,6 +66,7 @@ wireguard-tools
 networkmanager-openvpn
 networkmanager-openconnect
 clevis
+luksmeta
 tpm2-tools
 hplip
 sunshine

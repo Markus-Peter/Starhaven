@@ -47,7 +47,7 @@ dev-tools	Developer tools	image	git-lfs shellcheck direnv strace glow just pytho
 ai-tools	Vulkan tools, nvtop, ONNX Runtime	image	vulkan-tools nvtop onnxruntime-cpu	dx	all	-	-	-	-
 virtualization	virt-manager, libvirt, QEMU	image	virt-manager libvirt qemu-desktop edk2-ovmf swtpm virt-viewer virt-install virtiofsd guestfs-tools dnsmasq nftables openbsd-netcat	dx	all	-	-	-	-
 tailscale	Tailscale	image	tailscale	dx	all	tailscale	install.service.tailscale	-	-
-vpn-tools	WireGuard, OpenVPN, OpenConnect, clevis	image	wireguard-tools networkmanager-openvpn networkmanager-openconnect clevis tpm2-tools	dx	all	-	-	-	-
+vpn-tools	WireGuard, OpenVPN, OpenConnect, clevis	image	wireguard-tools networkmanager-openvpn networkmanager-openconnect clevis luksmeta tpm2-tools	dx	all	-	-	-	-
 printing-hp	HP printers (hplip)	image	hplip	dx	all	-	-	-	-
 sunshine	Sunshine (game streaming host)	image	sunshine	gamer	all	sunshine	-	-	hide
 vscode	VS Code (Microsoft)	home	vscode	mini	all	visual-studio-code-bin	install.editor.vscode	-	-

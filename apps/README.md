@@ -24,7 +24,7 @@ Where each app comes from. Editions: mini < dx < gamer (a bigger edition has eve
 | Vulkan tools, nvtop, ONNX Runtime | `vulkan-tools nvtop onnxruntime-cpu` | dx | notice: part of a bigger edition |
 | virt-manager, libvirt, QEMU | `virt-manager libvirt qemu-desktop edk2-ovmf swtpm virt-viewer virt-install virtiofsd guestfs-tools dnsmasq nftables openbsd-netcat` | dx | notice: part of a bigger edition |
 | Tailscale | `tailscale` | dx | notice: part of a bigger edition |
-| WireGuard, OpenVPN, OpenConnect, clevis | `wireguard-tools networkmanager-openvpn networkmanager-openconnect clevis tpm2-tools` | dx | notice: part of a bigger edition |
+| WireGuard, OpenVPN, OpenConnect, clevis | `wireguard-tools networkmanager-openvpn networkmanager-openconnect clevis luksmeta tpm2-tools` | dx | notice: part of a bigger edition |
 | HP printers (hplip) | `hplip` | dx | notice: part of a bigger edition |
 | Sunshine (game streaming host) | `sunshine` | gamer | hidden |
 | Omarchy theme helper for Zed | `omazed` | mini | - |
