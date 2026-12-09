@@ -167,7 +167,7 @@ jobs:
           echo "hostname: $(cat /proc/sys/kernel/hostname)"
           uname -r
           echo "default target: $(systemctl get-default)"
-          for u in greetd NetworkManager starhaven-provision-test-user; do echo "$u: $(systemctl is-active $u)"; done
+          for u in greetd NetworkManager starhaven-first-boot starhaven-user-setup; do echo "$u: $(systemctl is-active $u)"; done
           echo "--- omarchy"
           pacman -Q omarchy hyprland quickshell greetd chromium 2>&1 | tr '\n' ';'; echo
           echo "themes: $(ls /usr/share/omarchy/themes | tr '\n' ' ')"
@@ -246,7 +246,8 @@ jobs:
           for u in starhaven-boot-timeout plymouth-start plymouth-quit plymouth-quit-wait; do echo "$u: $(systemctl is-active $u 2>&1) / $(systemctl is-enabled $u 2>&1)"; done
           journalctl -b -u starhaven-boot-timeout --no-pager -o cat 2>&1 | tail -3
           echo "--- test user setup"
-          systemctl status starhaven-provision-test-user --no-pager -n 25 2>&1 | tail -30 || true
+          systemctl status starhaven-first-boot starhaven-user-setup --no-pager -n 25 2>&1 | tail -40 || true
+          echo "omarchy-provision-owner: $(systemctl is-enabled omarchy-provision-owner 2>&1) / $(systemctl is-active omarchy-provision-owner), pending: $(ls /var/lib/omarchy/provisioning/ 2>&1 | tr "\n" " ")"
           ls -la /var/home/starhaven/.local/state/omarchy/done 2>&1 || true
           cat /var/home/starhaven/.local/state/omarchy/current/theme.name 2>&1 || true
           echo "--- script errors in Starhaven's own units (must be none):"

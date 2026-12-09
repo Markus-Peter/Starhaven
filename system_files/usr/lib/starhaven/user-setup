@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Starhaven's part of every user's setup, before the login screen starts
+# (starhaven-user-setup.service). Runs for each regular user (UID 1000-59999)
+# whose home lacks the marker below:
+#   - Omarchy's per-user setup, if Omarchy's first-boot setup has not done it
+#     (users made by hand, the CI test user)
+#   - this image's branding and default browser
+#   - administrators into the groups the image's tools expect (groups)
+set -uo pipefail
+
+marker=.local/state/starhaven/setup-2
+
+setup_user() {
+    local user=$1 home=$2 status=0
+
+    as_user() {
+        # The environment Omarchy's first-boot setup gives its own run (omarchy-provision-owner).
+        runuser -u "${user}" -- env \
+            HOME="${home}" USER="${user}" LOGNAME="${user}" SHELL=/bin/bash \
+            PATH=/usr/share/omarchy/bin:/usr/local/sbin:/usr/local/bin:/usr/bin \
+            OMARCHY_PATH=/usr/share/omarchy \
+            OMARCHY_INSTALL=/usr/share/omarchy/install \
+            OMARCHY_SETUP_CONTEXT=provision-owner \
+            "$@"
+    }
+
+    if [[ ! -d ${home} ]]; then
+        install -d -m 0700 -o "${user}" -g "$(id -gn "${user}")" "${home}"
+    fi
+    cd "${home}" || return 1
+
+    if [[ ! -e ${home}/.config/omarchy ]]; then
+        # A home from the plain-Hyprland stage keeps its old Hyprland config aside.
+        if [[ -e ${home}/.config/hypr ]]; then
+            as_user mv "${home}/.config/hypr" "${home}/.config/hypr.before-omarchy"
+        fi
+        as_user cp -a --update=none /etc/skel/. "${home}/"
+    fi
+
+    if [[ ! -f ${home}/.local/state/omarchy/done/finalize-user ]]; then
+        as_user /usr/share/omarchy/bin/omarchy-provision-user --force --first-install
+        status=$?
+    fi
+
+    # Branding of this image (also for homes set up by an earlier build).
+    as_user install -d "${home}/.config/omarchy/branding"
+    as_user cp -f /etc/skel/.config/omarchy/branding/about.txt /etc/skel/.config/omarchy/branding/screensaver.txt \
+        "${home}/.config/omarchy/branding/"
+
+    # Chromium is the browser on this image; Omarchy's setup names google-chrome.
+    as_user env XDG_CURRENT_DESKTOP= xdg-mime default chromium.desktop \
+        text/html x-scheme-handler/http x-scheme-handler/https x-scheme-handler/about x-scheme-handler/unknown
+
+    (( status == 0 )) && as_user install -D -m 0644 /dev/null "${home}/${marker}"
+    return "${status}"
+}
+
+failed=0
+while IFS=: read -r user _ uid _ _ home shell; do
+    (( uid >= 1000 && uid < 60000 )) || continue
+    [[ ${shell} != */nologin && ${shell} != */false ]] || continue
+    [[ -n ${home} && ${home} != / ]] || continue
+    [[ -f ${home}/${marker} ]] && continue
+    echo "setting up ${user}"
+    ( setup_user "${user}" "${home}" ) || { echo "setup of ${user} failed"; failed=1; }
+done < <(getent passwd)
+
+/usr/lib/starhaven/groups
+exit "${failed}"

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The image has no user of its own. On a machine without a regular user
+# (UID 1000-59999) this arms Omarchy's first-boot setup, which then asks for the
+# language, the keyboard and the owner's account on tty1 before the login
+# screen (omarchy-provision-owner.service). This also covers a machine whose
+# account went missing.
+#
+# The CI boot test (kernel argument starhaven.ci-ssh) cannot answer those
+# screens: there the test user starhaven is created instead, with no password
+# (the test logs in as root over SSH) and the per-user setup done by
+# starhaven-user-setup.service.
+set -euo pipefail
+
+provisioning=/var/lib/omarchy/provisioning
+
+has_regular_user() {
+    getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { found = 1 } END { exit !found }'
+}
+
+has_regular_user && exit 0
+
+if grep -qw starhaven.ci-ssh /proc/cmdline; then
+    echo "CI boot test: creating the test user starhaven (no password)"
+    useradd --create-home --groups wheel --shell /bin/bash starhaven
+    passwd --lock starhaven
+    exit 0
+fi
+
+echo "no user yet: arming Omarchy's first-boot setup"
+install -d -m 0755 "${provisioning}"
+# Administrators also go into the groups the image's tools expect
+# (Omarchy's setup keeps those of them that exist).
+printf '%s\n' libvirt gamemode kvm > "${provisioning}/groups"
+touch "${provisioning}/pending"

@@ -3,8 +3,9 @@
 An immutable Arch Linux image (bootc) with the Omarchy desktop (Hyprland).
 Sibling of the Fedora Atomic KDE image Gladsheim.
 
-> **Prototype, stage 5b.** Contains a test user `starhaven` / `starhaven`
-> (SSH is key-only). Do not install on real hardware yet.
+> **Prototype, stage 5b.** The image contains no user: the first boot asks for the
+> language, the keyboard and your account (SSH is key-only). Do not install on real
+> hardware yet.
 
 ## Stages
 
@@ -19,7 +20,7 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 | 5a | Software in the image (Steam, developer tools, virtual machines) | done |
 | 5b | One app table with editions; apps from the vendor into the home folder, Homebrew, Arch container, Podman | in progress |
 | 5c | Hardware spins: TUXEDO drivers, ROG | - |
-| 6 | Installer ISO, first-boot user setup instead of the test user | - |
+| 6 | Installer ISO; first-boot user setup instead of the test user | first-boot setup done |
 
 ## How it is built
 
@@ -88,7 +89,12 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
    - **Firmware: UEFI without Secure Boot** (`just vm` does that; systemd-boot is unsigned).
    - **3D on** for Hyprland: Display Spice with Listen type *None* and OpenGL, Video *Virtio*
      with 3D acceleration.
-3. Log in as `starhaven` / `starhaven`.
+3. A new VM starts with Omarchy's first-boot setup: pick the language, the keyboard and
+   your account (user name and password; the password also becomes root's).
+   An updated VM keeps its account. One from before the first-boot setup still has the
+   old test password `starhaven`: change it with `passwd`. Should the update lose
+   the account, the first-boot setup appears and makes a new one (the same user name
+   keeps its home folder).
 4. Roll back if needed: `sudo bootc rollback && sudo systemctl reboot`.
 
 ## Credits
