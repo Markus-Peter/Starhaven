@@ -22,9 +22,9 @@ jobs:
           cat /etc/plymouth/plymouthd.conf; plymouth-set-default-theme
           ls /usr/share/plymouth/themes
           cat /usr/share/plymouth/themes/spinner/spinner.plymouth
-          cp -a /ctx/system_files/. /
+          mkdir -p /var/tmp; cp -a /ctx/system_files/. /
           bash /ctx/build_files/steps/75-boot.sh; echo "STEP75 exit: $?"
-          bash /ctx/build_files/steps/80-initramfs.sh; echo "STEP80 exit: $?"
+          bash /ctx/build_files/steps/80-initramfs.sh; echo "STEP80 exit: $?"; grep -c . /tmp/initramfs.txt
           bootc container lint --no-truncate 2>&1 | tail -15; echo "LINT exit: $?"
           EOS
           sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp ghcr.io/markus-peter/starhaven:latest bash /in.sh
