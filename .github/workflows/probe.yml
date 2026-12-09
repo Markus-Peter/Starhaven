@@ -47,15 +47,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Licences of every package in the published image
+      - name: Licence texts of the non-free candidates
         run: |
-          sudo podman run --rm ghcr.io/markus-peter/starhaven:latest pacman -Qi > /tmp/qi.txt
-          awk -F' *: ' '/^Name/{n=$2} /^Version/{v=$2} /^Licenses/{l=$2} /^Packager/{p=$2} /^Installed Size/{print n "\t" v "\t" l "\t" p "\t" $2}' /tmp/qi.txt > /tmp/lic.tsv
-          wc -l < /tmp/lic.tsv
-          echo "--- licence counts"
-          cut -f3 /tmp/lic.tsv | sort | uniq -c | sort -rn
-          echo "--- flagged (custom / LicenseRef / proprietary / unknown / none)"
-          awk -F'\t' 'tolower($3) ~ /custom|licenseref|proprietary|unknown|none|unlicensed|eula|commercial|nonfree/ {print "FLAG\t" $0}' /tmp/lic.tsv
-          echo "--- licence files of flagged packages"
-          awk -F'\t' 'tolower($3) ~ /custom|licenseref|proprietary|unknown|none|unlicensed|eula|commercial|nonfree/ {print $1}' /tmp/lic.tsv > /tmp/flagged.txt
-          sudo podman run --rm -v /tmp/flagged.txt:/flagged.txt:ro ghcr.io/markus-peter/starhaven:latest bash -c 'while read -r p; do echo "== $p: $(ls /usr/share/licenses/$p 2>/dev/null | tr "\n" " ")"; done < /flagged.txt'
+          cat > /tmp/in.sh <<'EOS'
+          echo "--- known proprietary names in the image"
+          pacman -Qq | grep -iE 'typora|spotify|1password|zoom|discord|slack|dropbox|chrome|nvidia|unrar|claude|code|steam|signal|obsidian|superwhisper|fdk|ucode|opencode|codex|copilot|cursor|ms-|microsoft|teams|skype|widevine|flash|ttf-ms|font' || true
+          echo "--- packaged by Omarchy"
+          pacman -Qi | awk -F' *: ' '/^Name/{n=$2} /^Licenses/{l=$2} /^Packager/{if ($2 ~ /[Oo]marchy/) print n "\t" l}'
+          for p in claude-desktop visual-studio-code-bin steam libfdk-aac intel-ucode amd-ucode; do
+            echo "=== $p"; pacman -Qi $p | grep -E '^(URL|Licenses|Description)'
+            for f in /usr/share/licenses/$p/*; do
+              echo "## $f ($(wc -c < "$f") bytes)"
+              grep -n -i -E 'redistribut|distribut|share, publish|may not|sublicens|copy' "$f" | cut -c1-400 | head -14
+            done
+          done
+          echo "--- omarchy wallpapers / licence notes"
+          ls /usr/share/omarchy/themes/*/backgrounds 2>/dev/null
+          ls /usr/share/licenses | grep -i omarchy; ls /usr/share/licenses/omarchy* 2>/dev/null
+          grep -ril 'unsplash\|wallpaper.*licen\|photo by' /usr/share/omarchy /usr/share/doc/omarchy* 2>/dev/null | head
+          EOS
+          sudo podman run --rm -v /tmp/in.sh:/in.sh:ro ghcr.io/markus-peter/starhaven:latest bash /in.sh
