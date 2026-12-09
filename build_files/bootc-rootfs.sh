@@ -41,4 +41,23 @@ ln -sT var/home /home
     echo "d /run/media 0755 root root -"
 } > /usr/lib/tmpfiles.d/bootc-base-dirs.conf
 
+# systemd's own tmpfiles rules for these paths fail on every boot here
+# ("already exists and is not a directory", "fchmod() of / failed: Read-only
+# file system"): /home, /srv and /root are the links above, / is read-only
+# composefs. Take out just those rules; the build fails if one is gone, so a
+# systemd update that changes them gets looked at. /root/.ssh and its
+# authorized_keys (SSH keys from credentials, used by the CI boot test) stay:
+# they work through the link.
+drop_tmpfiles_rule() {
+    local file=/usr/lib/tmpfiles.d/$1 rule=$2
+    grep -qxF "${rule}" "${file}"
+    grep -vxF "${rule}" "${file}" > "${file}.new"
+    mv "${file}.new" "${file}"
+}
+drop_tmpfiles_rule home.conf 'Q /home 0755 - - -'
+drop_tmpfiles_rule home.conf 'q /srv 0755 - - -'
+drop_tmpfiles_rule root.conf 'z / 555 - - -'
+drop_tmpfiles_rule provision.conf 'd- /root :0700 root :root -'
+grep -q '^d- /root/.ssh ' /usr/lib/tmpfiles.d/provision.conf
+
 printf '[composefs]\nenabled = yes\n[sysroot]\nreadonly = true\n' > /usr/lib/ostree/prepare-root.conf
