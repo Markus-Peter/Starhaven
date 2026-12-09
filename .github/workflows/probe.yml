@@ -39,31 +39,65 @@ jobs:
             $P -Si "$p" 2>/dev/null | awk -F' *: ' -v p="$p" '/^Repository/{r=$2} /^Version/{v=$2} /^Installed Size/{s=$2} END{ if (r=="") print "MISS " p; else print "OK   " p " [" r " " v ", " s "]"}' || true
           done
           echo "--- searches"
-          for q in vscodium code-oss; do echo "== $q"; $P -Ss "$q" 2>/dev/null | grep -v '^ ' | head -8 || true; done
+          for q in podman-docker lazydocker homebrew distrobox; do echo "== $q"; $P -Ss "$q" 2>/dev/null | grep -v '^ ' | head -8 || true; done
           echo "--- conflicts / providers"
           $P -Sp --print-format '%n %v %r' iptables-nft dnsmasq qemu-full libvirt virt-manager 2>&1 | tail -20 || true
           $P -Qi iptables 2>/dev/null | head -2 || true
-  licenses:
+  image:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Licence texts of the non-free candidates
+      - name: Facts from the published image
         run: |
           cat > /tmp/in.sh <<'EOS'
-          echo "--- known proprietary names in the image"
-          pacman -Qq | grep -iE 'typora|spotify|1password|zoom|discord|slack|dropbox|chrome|nvidia|unrar|claude|code|steam|signal|obsidian|superwhisper|fdk|ucode|opencode|codex|copilot|cursor|ms-|microsoft|teams|skype|widevine|flash|ttf-ms|font' || true
-          echo "--- packaged by Omarchy"
-          pacman -Qi | awk -F' *: ' '/^Name/{n=$2} /^Licenses/{l=$2} /^Packager/{if ($2 ~ /[Oo]marchy/) print n "\t" l}'
-          for p in claude-desktop visual-studio-code-bin steam libfdk-aac intel-ucode amd-ucode; do
-            echo "=== $p"; pacman -Qi $p | grep -E '^(URL|Licenses|Description)'
-            for f in /usr/share/licenses/$p/*; do
-              echo "## $f ($(wc -c < "$f") bytes)"
-              grep -n -i -E 'redistribut|distribut|share, publish|may not|sublicens|copy' "$f" | cut -c1-400 | head -14
-            done
+          echo "@@QQ-BEGIN"; pacman -Qq; echo "@@QQ-END"
+          for p in claude-desktop visual-studio-code-bin; do
+            echo "=== $p"; pacman -Qi $p | grep -E '^(Version|Depends On|Optional Deps|Installed Size)' ; pacman -Qi $p | sed -n '/^Optional Deps/,/^Required By/p' | head -12
+            echo "--- files"; pacman -Ql $p | awk '{print $2}' | grep -vE '/$' | grep -vE 'locales/|resources/app/(node_modules|extensions|out)/' | head -70
           done
-          echo "--- omarchy wallpapers / licence notes"
-          ls /usr/share/omarchy/themes/*/backgrounds 2>/dev/null
-          ls /usr/share/licenses | grep -i omarchy; ls /usr/share/licenses/omarchy* 2>/dev/null
-          grep -ril 'unsplash\|wallpaper.*licen\|photo by' /usr/share/omarchy /usr/share/doc/omarchy* 2>/dev/null | head
+          echo "=== claude desktop file"; cat /usr/share/applications/claude*.desktop
+          echo "=== claude launcher"; file /usr/bin/claude-desktop; head -c 3000 /usr/bin/claude-desktop | cat -v | head -80
+          echo "=== code desktop file"; cat /usr/share/applications/code.desktop | head -30
+          echo "=== subuid"; cat /etc/subuid /etc/subgid 2>&1; grep -E 'SUB_[UG]ID' /etc/login.defs
+          echo "=== containers"; ls /etc/containers /usr/share/containers 2>&1; grep -vE '^\s*(#|$)' /usr/share/containers/storage.conf 2>/dev/null | head -20
+          echo "=== networkd units"; systemctl is-enabled systemd-networkd-wait-online.service systemd-networkd.service NetworkManager-wait-online.service 2>&1
+          ls -la /etc/systemd/system/network-online.target.wants/ 2>&1
+          echo "=== profile.d"; ls /etc/profile.d; ls /usr/share/omarchy/default/bash 2>/dev/null | head; grep -n 'PATH' /etc/skel/.bashrc /usr/share/omarchy/default/bash/* 2>/dev/null | head -20
+          echo "=== uwsm env"; ls /etc/skel/.config/uwsm 2>&1; cat /etc/skel/.config/uwsm/env 2>/dev/null | head -30
           EOS
           sudo podman run --rm -v /tmp/in.sh:/in.sh:ro ghcr.io/markus-peter/starhaven:latest bash /in.sh
+  downloads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Vendor downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -x
+          base=https://downloads.claude.ai/claude-desktop
+          curl -fsSL $base/key.asc -o /tmp/key.asc; sha256sum /tmp/key.asc; gpg --show-keys --with-fingerprint /tmp/key.asc
+          echo "@@KEY-BEGIN"; cat /tmp/key.asc; echo "@@KEY-END"
+          curl -fsSL $base/apt/stable/dists/stable/InRelease -o /tmp/InRelease; head -30 /tmp/InRelease; grep -n 'main/binary-amd64/Packages' /tmp/InRelease
+          gpg --no-default-keyring --keyring /tmp/kr.gpg --import /tmp/key.asc; gpgv --keyring /tmp/kr.gpg /tmp/InRelease; echo "gpgv: $?"
+          curl -fsSL $base/apt/stable/dists/stable/main/binary-amd64/Packages -o /tmp/Packages; sha256sum /tmp/Packages; grep -c '^Package:' /tmp/Packages
+          awk 'BEGIN{RS="";FS="\n"} /Package: claude-desktop\n/ {print; print "----"}' /tmp/Packages | tail -40
+          f=$(grep '^Filename: pool/main/c/claude-desktop/claude-desktop_' /tmp/Packages | sort -V | tail -n 1 | cut -d' ' -f2); echo "$f"
+          curl -fsSL "$base/apt/stable/$f" -o /tmp/claude.deb; ls -l /tmp/claude.deb; sha256sum /tmp/claude.deb
+          dpkg-deb -I /tmp/claude.deb
+          dpkg-deb -c /tmp/claude.deb | awk '{print $1, $3, $6, $7, $8}' | grep -vE 'locales/|/node_modules/' | head -90
+          mkdir /tmp/x && dpkg-deb -x /tmp/claude.deb /tmp/x && dpkg-deb -e /tmp/claude.deb /tmp/x/DEBIAN
+          find /tmp/x -name '*.desktop' -exec sh -c 'echo "== $1"; cat "$1"' _ {} \;
+          for f in /tmp/x/usr/bin/*; do echo "== $f"; file "$f"; readlink "$f" || true; done
+          ls /tmp/x/DEBIAN; head -60 /tmp/x/DEBIAN/postinst 2>/dev/null
+          du -sh /tmp/x; find /tmp/x -maxdepth 4 -type d | head -40
+          find /tmp/x -name 'chrome-sandbox' -exec ls -l {} \;
+          echo "=== vscode api"
+          curl -fsSL https://update.code.visualstudio.com/api/update/linux-x64/stable/latest | head -c 900; echo
+          echo "=== vscodium"
+          gh api repos/VSCodium/vscodium/releases/latest --jq '.tag_name, (.assets[] | select(.name|test("linux-x64")) | "\(.name) \(.size) \(.digest)")'
+          echo "=== zed"
+          curl -fsSL https://zed.dev/install.sh | head -70
+          echo "=== brew"
+          curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh | grep -n 'HOMEBREW_PREFIX=\|HOMEBREW_REPOSITORY=\|NONINTERACTIVE\|have_sudo_access' | head -20
+          gh api repos/Homebrew/brew/releases/latest --jq '.tag_name'
