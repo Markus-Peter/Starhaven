@@ -43,29 +43,6 @@ jobs:
           echo "--- conflicts / providers"
           $P -Sp --print-format '%n %v %r' iptables-nft dnsmasq qemu-full libvirt virt-manager 2>&1 | tail -20 || true
           $P -Qi iptables 2>/dev/null | head -2 || true
-  image:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Facts from the published image
-        run: |
-          cat > /tmp/in.sh <<'EOS'
-          echo "@@QQ-BEGIN"; pacman -Qq; echo "@@QQ-END"
-          for p in claude-desktop visual-studio-code-bin; do
-            echo "=== $p"; pacman -Qi $p | grep -E '^(Version|Depends On|Optional Deps|Installed Size)' ; pacman -Qi $p | sed -n '/^Optional Deps/,/^Required By/p' | head -12
-            echo "--- files"; pacman -Ql $p | awk '{print $2}' | grep -vE '/$' | grep -vE 'locales/|resources/app/(node_modules|extensions|out)/' | head -70
-          done
-          echo "=== claude desktop file"; cat /usr/share/applications/claude*.desktop
-          echo "=== claude launcher"; file /usr/bin/claude-desktop; head -c 3000 /usr/bin/claude-desktop | cat -v | head -80
-          echo "=== code desktop file"; cat /usr/share/applications/code.desktop | head -30
-          echo "=== subuid"; cat /etc/subuid /etc/subgid 2>&1; grep -E 'SUB_[UG]ID' /etc/login.defs
-          echo "=== containers"; ls /etc/containers /usr/share/containers 2>&1; grep -vE '^\s*(#|$)' /usr/share/containers/storage.conf 2>/dev/null | head -20
-          echo "=== networkd units"; systemctl is-enabled systemd-networkd-wait-online.service systemd-networkd.service NetworkManager-wait-online.service 2>&1
-          ls -la /etc/systemd/system/network-online.target.wants/ 2>&1
-          echo "=== profile.d"; ls /etc/profile.d; ls /usr/share/omarchy/default/bash 2>/dev/null | head; grep -n 'PATH' /etc/skel/.bashrc /usr/share/omarchy/default/bash/* 2>/dev/null | head -20
-          echo "=== uwsm env"; ls /etc/skel/.config/uwsm 2>&1; cat /etc/skel/.config/uwsm/env 2>/dev/null | head -30
-          EOS
-          sudo podman run --rm -v /tmp/in.sh:/in.sh:ro ghcr.io/markus-peter/starhaven:latest bash /in.sh
   downloads:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -78,8 +55,12 @@ jobs:
           base=https://downloads.claude.ai/claude-desktop
           curl -fsSL $base/key.asc -o /tmp/key.asc; sha256sum /tmp/key.asc; gpg --show-keys --with-fingerprint /tmp/key.asc
           echo "@@KEY-BEGIN"; cat /tmp/key.asc; echo "@@KEY-END"
-          curl -fsSL $base/apt/stable/dists/stable/InRelease -o /tmp/InRelease; head -30 /tmp/InRelease; grep -n 'main/binary-amd64/Packages' /tmp/InRelease
-          gpg --no-default-keyring --keyring /tmp/kr.gpg --import /tmp/key.asc; gpgv --keyring /tmp/kr.gpg /tmp/InRelease; echo "gpgv: $?"
+          set +e
+          for f in InRelease Release Release.gpg; do curl -sSL -o /tmp/$f -w "$f %{http_code}\n" $base/apt/stable/dists/stable/$f; done
+          head -40 /tmp/Release; grep -n 'main/binary-amd64/Packages' /tmp/Release
+          gpg --no-default-keyring --keyring /tmp/kr.gpg --import /tmp/key.asc
+          gpgv --keyring /tmp/kr.gpg /tmp/Release.gpg /tmp/Release; echo "gpgv detached: $?"
+          gpgv --keyring /tmp/kr.gpg /tmp/InRelease; echo "gpgv inline: $?"
           curl -fsSL $base/apt/stable/dists/stable/main/binary-amd64/Packages -o /tmp/Packages; sha256sum /tmp/Packages; grep -c '^Package:' /tmp/Packages
           awk 'BEGIN{RS="";FS="\n"} /Package: claude-desktop\n/ {print; print "----"}' /tmp/Packages | tail -40
           f=$(grep '^Filename: pool/main/c/claude-desktop/claude-desktop_' /tmp/Packages | sort -V | tail -n 1 | cut -d' ' -f2); echo "$f"
