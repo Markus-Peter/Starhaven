@@ -332,10 +332,20 @@ jobs:
       # loader.conf, the kernel arguments from /usr/lib/bootc/kargs.d.
       - name: Boot menu and boot entry on the installed disk
         run: |
-          set -uo pipefail
+          set +e
           loop=$(sudo losetup -fP --show output/disk.raw)
-          sudo lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "${loop}"
-          esp=$(sudo lsblk -lnpo NAME,FSTYPE "${loop}" | awk '$2 == "vfat" { print $1; exit }')
+          sudo udevadm settle
+          esp=""
+          for part in "${loop}"p*; do
+            type=$(sudo blkid -o value -s TYPE "${part}")
+            echo "${part}: ${type:-no file system}"
+            [ "${type}" = vfat ] && esp=${part}
+          done
+          if [ -z "${esp}" ]; then
+            sudo losetup -d "${loop}"
+            echo "FAIL: no EFI system partition found on the installed disk" >&2
+            exit 1
+          fi
           sudo mkdir -p /mnt/esp
           sudo mount -o ro "${esp}" /mnt/esp
           echo "--- loader/loader.conf"; sudo cat /mnt/esp/loader/loader.conf
@@ -364,53 +374,3 @@ jobs:
           path: output/starhaven.qcow2
           retention-days: 7
           compression-level: 0
-
-  # One-off (stage 5b): builds 8-10 contained Claude Desktop and, build 10, Microsoft's
-  # VS Code, which may not be redistributed. Their image versions and signatures are
-  # deleted from the registry once the new image has passed its boot test.
-  # Remove this job after it has run successfully.
-  registry-cleanup:
-    needs: [build, boot-test]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    continue-on-error: true
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Delete builds 8-10 from GHCR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          KEEP_DIGEST: ${{ needs.build.outputs.digest }}
-          OLD_SHAS: >-
-            e2d80ec417ec51f211929e2903de86dbad7568f0
-            c399ee65beb42536e418012003c8b7bdd70a4f80
-            6fb91503a443a46c287e6d6fb9402596205b7e26
-        run: |
-          set -uo pipefail
-          base=/users/${GITHUB_REPOSITORY_OWNER}/packages/container/starhaven/versions
-          gh api --paginate "${base}?per_page=100" > /tmp/pages.json || { echo "cannot list package versions"; exit 1; }
-          jq -s 'add' /tmp/pages.json > /tmp/versions.json
-          echo "versions in the registry: $(jq length /tmp/versions.json)"
-          jq -r '.[] | "\(.id) \(.name) \(.metadata.container.tags | join(","))"' /tmp/versions.json | cut -c1-200
-          # Image versions tagged with one of the old commits, and their signatures (sha256-<digest>.sig).
-          jq -r --arg old "${OLD_SHAS}" --arg keep "${KEEP_DIGEST}" '
-            ($old | split(" ") | map(select(length > 0))) as $shas
-            | [ .[] | select(.name != $keep)
-                    | select([.metadata.container.tags[] | IN($shas[])] | any)
-                    | select([.metadata.container.tags[] | . == "latest"] | any | not) ] as $images
-            | ($images | map("sha256-" + (.name | sub("^sha256:"; "")) + ".sig")) as $sigtags
-            | ($images + [ .[] | select([.metadata.container.tags[] | IN($sigtags[])] | any) ])
-            | .[] | "\(.id) \(.metadata.container.tags | join(","))"' /tmp/versions.json > /tmp/delete.txt
-          # The untagged first pushes of builds 8-10 (same content, reachable by digest only).
-          for id in 1726695253 1727131927 1727235925; do
-            jq -r --argjson id "${id}" '.[] | select(.id == $id and (.metadata.container.tags | length) == 0) | "\(.id) untagged"' /tmp/versions.json >> /tmp/delete.txt
-          done
-          echo "to delete:"; cat /tmp/delete.txt
-          status=0
-          while read -r id tags; do
-            [ -n "${id}" ] || continue
-            if gh api -X DELETE "${base}/${id}" >/dev/null; then echo "deleted ${id} (${tags})"; else echo "FAILED to delete ${id} (${tags})"; status=1; fi
-          done < /tmp/delete.txt
-          exit ${status}
