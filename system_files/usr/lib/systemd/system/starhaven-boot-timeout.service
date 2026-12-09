@@ -1,0 +1,14 @@
+# Existing installations get the 5-second boot menu too (new ones have it in
+# loader.conf on the EFI system partition). Runs once.
+[Unit]
+Description=Starhaven: show the boot menu for 5 seconds
+ConditionPathExists=/sys/firmware/efi/efivars
+ConditionPathExists=!/var/lib/starhaven/boot-timeout.done
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/starhaven/boot-timeout
+
+[Install]
+WantedBy=multi-user.target

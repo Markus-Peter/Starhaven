@@ -237,6 +237,14 @@ jobs:
           as_user bash -lc 'echo "login PATH: $PATH"' 2>&1 | tail -1
           distrobox --version
           systemctl list-jobs --no-pager 2>&1 | head -6
+          echo "--- boot (menu, splash)"
+          cut -c1-300 /proc/cmdline
+          grep -hv '^#' /usr/lib/bootc/kargs.d/*.toml
+          grep -v '^#' /usr/lib/bootc/install/systemd-boot/loader.conf
+          echo "plymouth theme: $(plymouth-set-default-theme 2>&1), files: $(ls /usr/share/plymouth/themes/starhaven-placeholder 2>/dev/null | wc -l)"
+          echo "greetd waits for plymouth to quit: $(systemctl show greetd -p After | tr ' ' '\n' | grep -c plymouth-quit)"
+          for u in starhaven-boot-timeout plymouth-start plymouth-quit plymouth-quit-wait; do echo "$u: $(systemctl is-active $u 2>&1) / $(systemctl is-enabled $u 2>&1)"; done
+          journalctl -b -u starhaven-boot-timeout --no-pager -o cat 2>&1 | tail -3
           echo "--- test user setup"
           systemctl status starhaven-provision-test-user --no-pager -n 25 2>&1 | tail -30 || true
           ls -la /var/home/starhaven/.local/state/omarchy/done 2>&1 || true
@@ -319,6 +327,29 @@ jobs:
             "${IMAGE}:${GITHUB_SHA}" \
             bootc install to-disk --composefs-backend --via-loopback /data/disk.raw \
               --filesystem ext4 --wipe --bootloader systemd
+
+      # What a fresh installation boots with: the menu timeout comes from the image's
+      # loader.conf, the kernel arguments from /usr/lib/bootc/kargs.d.
+      - name: Boot menu and boot entry on the installed disk
+        run: |
+          set -uo pipefail
+          loop=$(sudo losetup -fP --show output/disk.raw)
+          sudo lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "${loop}"
+          esp=$(sudo lsblk -lnpo NAME,FSTYPE "${loop}" | awk '$2 == "vfat" { print $1; exit }')
+          sudo mkdir -p /mnt/esp
+          sudo mount -o ro "${esp}" /mnt/esp
+          echo "--- loader/loader.conf"; sudo cat /mnt/esp/loader/loader.conf
+          echo "--- loader/"; sudo find /mnt/esp/loader -maxdepth 2 | sort
+          sudo sh -c 'for f in /mnt/esp/loader/entries/*.conf; do echo "--- $f"; cat "$f"; done'
+          timeout=no; sudo grep -qx 'timeout 5' /mnt/esp/loader/loader.conf && timeout=yes
+          splash=no; sudo sh -c 'cat /mnt/esp/loader/entries/*.conf' 2>/dev/null | grep '^options' | grep -qw splash && splash=yes
+          sudo umount /mnt/esp
+          sudo losetup -d "${loop}"
+          echo "menu timeout 5 s: ${timeout}; boot entry has 'splash': ${splash}"
+          if [ "${timeout}" != yes ]; then
+            echo "FAIL: a fresh installation does not get the 5-second boot menu" >&2
+            exit 1
+          fi
 
       - name: Convert to compressed qcow2
         run: |

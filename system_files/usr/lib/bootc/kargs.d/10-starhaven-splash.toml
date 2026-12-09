@@ -1,0 +1,3 @@
+# Kernel arguments bootc adds to every boot entry (install and upgrade):
+# a quiet boot with the splash screen (Plymouth, theme starhaven-placeholder).
+kargs = ["quiet", "splash"]
