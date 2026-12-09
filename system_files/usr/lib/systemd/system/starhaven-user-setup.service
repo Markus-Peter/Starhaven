@@ -1,0 +1,16 @@
+# Starhaven's part of each user's setup (/usr/lib/starhaven/user-setup). Runs
+# after Omarchy's first-boot setup has made the owner's account and before the
+# login screen, every boot; users already set up are skipped in a moment.
+[Unit]
+Description=Starhaven: finish each user's setup before the login screen
+After=systemd-tmpfiles-setup.service systemd-sysusers.service local-fs.target
+After=starhaven-first-boot.service omarchy-provision-owner.service
+Before=display-manager.service greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/lib/starhaven/user-setup
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

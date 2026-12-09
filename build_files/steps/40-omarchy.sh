@@ -79,8 +79,11 @@ done
 ls "${OMARCHY_PATH}/themes/${OMARCHY_THEME_KEPT}" "${OMARCHY_PATH}/themes/${OMARCHY_THEME_KEPT}/backgrounds" || true
 
 # --- 6. Login screen -------------------------------------------------------------
-# Omarchy's greeter (Hyprland + Quickshell) under greetd, for the prototype user.
-if ! omarchy-system-login starhaven; then
+# Omarchy's greeter (Hyprland + Quickshell) under greetd. The image has no user:
+# Omarchy's first-boot setup names the owner here once it has made the account
+# (omarchy-system-login <user> --autologin); until then the greeter shows the
+# first regular user.
+if ! omarchy-system-login --reset; then
     echo "note: omarchy-system-login failed, writing its configuration directly"
     install -d /etc/greetd
     cat > /etc/greetd/config.toml <<'CONFIG'
@@ -92,7 +95,7 @@ text_mode = false
 service = "omarchy-login"
 
 [default_session]
-command = "/usr/share/omarchy/default/splash/greeter starhaven"
+command = "/usr/share/omarchy/default/splash/greeter"
 user = "greeter"
 CONFIG
 fi
@@ -115,8 +118,17 @@ saver=$(sed -n 's/^exec \([^ ]*\) .*/\1/p' "${launcher}")
 test -n "${saver}"
 test -x "${saver}"
 
-# --- 8. Prototype user: finish Omarchy's per-user setup before the first login
-systemctl enable starhaven-provision-test-user.service
+# --- 8. First-boot account setup ---------------------------------------------------
+# No user in the image. On first boot starhaven-first-boot arms Omarchy's own
+# first-boot setup (language, keyboard, account on tty1, as Omarchy's installer
+# asks), which Omarchy ships but does not enable; starhaven-user-setup then adds
+# this image's part to each user before the login screen.
+install -m 0644 "${OMARCHY_PATH}/install/provisioning/omarchy-provision-owner.service" \
+    /usr/lib/systemd/system/omarchy-provision-owner.service
+grep -q '^ExecStart=/usr/bin/omarchy-provision-owner$' /usr/lib/systemd/system/omarchy-provision-owner.service
+test -x /usr/bin/omarchy-provision-owner
+command -v kmscon
+systemctl enable omarchy-provision-owner.service starhaven-first-boot.service starhaven-user-setup.service
 
 # --- 9. Record what went in ----------------------------------------------------
 install -d /usr/share/starhaven

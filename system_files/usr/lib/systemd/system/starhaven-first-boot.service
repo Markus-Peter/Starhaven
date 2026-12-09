@@ -1,0 +1,15 @@
+# Arms Omarchy's first-boot setup on a machine without a user
+# (/usr/lib/starhaven/first-boot). Omarchy's own unit, installed by
+# build_files/steps/40-omarchy.sh, runs only while its pending file exists.
+[Unit]
+Description=Starhaven: first-boot account setup when there is no user yet
+After=systemd-sysusers.service local-fs.target
+Before=omarchy-provision-owner.service starhaven-user-setup.service display-manager.service
+ConditionPathExists=!/var/lib/omarchy/provisioning/pending
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/starhaven/first-boot
+
+[Install]
+WantedBy=multi-user.target
