@@ -7,7 +7,7 @@
 #   starhaven-home-app update [<app>]    install newer versions (all apps without a name)
 #   starhaven-home-app present <app>     exit 0 when installed
 #   starhaven-home-app remove <app>
-#   starhaven-home-app list
+#   starhaven-home-app list | latest <app>
 #
 # Apps: vscodium (GitHub release, .sha256 file), vscode (Microsoft's update
 # service, sha256 from the same service), claude-desktop (Anthropic's signed
@@ -275,12 +275,20 @@ app=${args[1]:-}
 
 (( EUID != 0 )) || die "run this as your own user, without sudo"
 case $command in
-  install | present | remove) known "$app" || die "unknown app '$app' (known: ${APPS[*]})" ;;
+  install | present | remove | latest) known "$app" || die "unknown app '$app' (known: ${APPS[*]})" ;;
 esac
 
 mkdir -p "$ROOT"
 case $command in
   present) [[ -e $ROOT/$app/current ]] ;;
+  latest)
+    # What the vendor offers right now (checks signatures and checksums' sources, downloads nothing big).
+    work=$(mktemp -d) || exit 1
+    VERSION="" URL="" SHA256=""
+    if "${app}_latest" "$work"; then echo "$app $VERSION $URL"; status=0; else echo "$app: could not determine the current version" >&2; status=1; fi
+    rm -rf "$work"
+    exit $status
+    ;;
   list)
     for a in "${APPS[@]}"; do
       v=$(installed_version "$a") && [[ -n $v ]] && printf '%-16s %s\n' "$a" "$v"

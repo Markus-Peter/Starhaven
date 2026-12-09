@@ -4,77 +4,25 @@ on:
   push:
     branches: [probe]
 jobs:
-  flathub:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Flathub
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq flatpak >/dev/null
-          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak remote-ls --user flathub --app --columns=application,name > /tmp/apps.tsv
-          wc -l /tmp/apps.tsv
-          while read -r id; do
-            [ -z "$id" ] && continue
-            if awk -F'\t' -v i="$id" '$1==i{f=1} END{exit !f}' /tmp/apps.tsv; then echo "OK   $id"; else echo "MISS $id"; fi
-          done < probe/flatpak-ids.txt
-          echo "--- searches"
-          for q in steam; do
-            echo "== $q"; grep -i -- "$q" /tmp/apps.tsv | head -6
-          done
-  packages:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    container: docker.io/archlinux/archlinux:latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Packages
-        shell: bash
-        run: |
-          { printf '[options]\nArchitecture = x86_64\nSigLevel = Never\n'; grep -v '^SigLevel' probe/repos.conf; } > /tmp/p.conf
-          mkdir -p /tmp/db; P="pacman --config /tmp/p.conf --dbpath /tmp/db --disable-sandbox"
-          $P -Sy >/dev/null 2>&1
-          echo "--- image packages"
-          for p in $(cat probe/packages.txt); do
-            $P -Si "$p" 2>/dev/null | awk -F' *: ' -v p="$p" '/^Repository/{r=$2} /^Version/{v=$2} /^Installed Size/{s=$2} END{ if (r=="") print "MISS " p; else print "OK   " p " [" r " " v ", " s "]"}' || true
-          done
-          echo "--- container packages (repo or AUR)"
-          for p in $(cat probe/aur.txt); do
-            r=$($P -Si "$p" 2>/dev/null | awk -F' *: ' '/^Repository/{print $2; exit}')
-            if [ -n "$r" ]; then echo "REPO $p [$r]"; else
-              n=$(curl -fsSL "https://aur.archlinux.org/rpc/v5/info?arg[]=$p" | grep -o '"resultcount":[0-9]*' | cut -d: -f2)
-              if [ "${n:-0}" = 1 ]; then echo "AUR  $p"; else echo "NONE $p"; fi
-            fi
-          done
-          echo "--- dependency check (would the image list install?)"
-          $P -Sp --print-format '%n' $(cat probe/packages.txt) 2>&1 | tail -5
-          echo "--- omazed / kitty"
-          $P -Si omazed kitty podman-docker 2>&1 | grep -E '^(Name|Repository|Installed Size|Depends On|Conflicts With|Provides)'
   home-apps:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install into a scratch home
+      - name: Checksum enforcement, latest, remove
         run: |
+          set +e
           sudo apt-get update -qq && sudo apt-get install -y -qq libarchive-tools jq gnupg desktop-file-utils >/dev/null
-          export HOME=/tmp/home XDG_DATA_HOME= ; mkdir -p $HOME; unset XDG_DATA_HOME
+          export HOME=/tmp/home; mkdir -p $HOME
           s="bash probe/starhaven-home-app"
-          for app in vscodium vscode claude-desktop; do
-            echo "=== $app"; time $s install $app; echo "install: $?"
-            $s present $app; echo "present: $?"
-          done
-          $s list
-          echo "=== second run (must be up to date)"; $s update; echo "update: $?"
-          echo "=== files"; ls -la $HOME/.local/bin $HOME/.local/share/applications; du -sh $HOME/.local/share/starhaven/apps/*
-          for f in $HOME/.local/share/applications/*.desktop; do echo "--- $f"; cat "$f"; desktop-file-validate "$f"; echo "validate: $?"; done
-          cat $HOME/.local/bin/claude-desktop
-          $HOME/.local/bin/codium --version; echo "codium: $?"
-          $HOME/.local/bin/code --version; echo "code: $?"
-          ls -la $HOME/.local/share/starhaven/apps/claude-desktop/current/usr/lib/claude-desktop | head -12
-          file $HOME/.local/share/starhaven/apps/claude-desktop/current/usr/lib/claude-desktop/claude-desktop
-          ldd $HOME/.local/share/starhaven/apps/claude-desktop/current/usr/lib/claude-desktop/claude-desktop | grep -c 'not found'
+          for app in vscodium vscode claude-desktop; do $s latest $app; echo "latest: $?"; done
           echo "=== tampered checksum must fail"
-          sed 's/check_sha256 "$work\/payload" "$SHA256"/check_sha256 "$work\/payload" "0000000000000000000000000000000000000000000000000000000000000000"/' probe/starhaven-home-app > /tmp/bad && HOME=/tmp/home2 bash /tmp/bad install vscodium; echo "tampered: $?"; ls /tmp/home2/.local/bin 2>&1
-          echo "=== remove"; $s remove vscode; $s present vscode; echo "present after remove: $?"; ls $HOME/.local/share/applications
+          sed 's/check_sha256 "$work\/payload" "$SHA256"/check_sha256 "$work\/payload" "0000000000000000000000000000000000000000000000000000000000000000"/' probe/starhaven-home-app > /tmp/bad
+          grep -c 0000000000 /tmp/bad
+          HOME=/tmp/home2 bash /tmp/bad --quiet install vscodium; echo "tampered install exit: $?"; ls -la /tmp/home2/.local/bin /tmp/home2/.local/share/starhaven/apps/vscodium 2>&1
+          echo "=== wrong key fingerprint must fail"
+          sed 's/^CLAUDE_KEY_FINGERPRINT=.*/CLAUDE_KEY_FINGERPRINT=0000000000000000000000000000000000000000/' probe/starhaven-home-app > /tmp/bad2
+          HOME=/tmp/home3 bash /tmp/bad2 latest claude-desktop; echo "wrong fingerprint exit: $?"
+          echo "=== install + remove"
+          $s --quiet install vscodium; echo "install: $?"; $s present vscodium; echo "present: $?"
+          $s remove vscodium; $s present vscodium; echo "present after remove: $?"; ls -la $HOME/.local/share/applications $HOME/.local/bin 2>&1
