@@ -1,43 +1,93 @@
 name: Probe Flathub IDs and packages
-# Read-only checks. Not an image build.
+# Experiments. Not an image build, nothing is published.
 on:
   push:
     branches: [probe]
 jobs:
-  gpu-memory:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  iso:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 75
+    env:
+      IMAGE: ghcr.io/markus-peter/starhaven:dx
+      TARGET: ghcr.io/markus-peter/starhaven:dx
     steps:
       - uses: actions/checkout@v4
+      - name: Free up disk space
+        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
         with:
-          ref: gpu-memory
-      - name: Run the GPU memory and initramfs steps inside the published image
+          skip-if-available: "50"
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo >/dev/null
+          ls -l /dev/kvm; df -h / | tail -1; xorriso -version 2>&1 | sed -n 1p; skopeo --version
+      - name: Build the ISO
+        run: |
+          set -o pipefail
+          time bash iso/build-iso.sh "${IMAGE}" "${TARGET}" "Starhaven DX" "$PWD/starhaven.iso"
+          df -h / | tail -1
+      - name: Boot the ISO and walk through the installer (screenshots, nothing is installed)
         run: |
           set +e
-          cat > /tmp/in.sh <<'EOS'
-          mkdir -p /var/tmp /var/log
-          kver=$(ls /usr/lib/modules); m=/usr/lib/modules/${kver}
-          lsinitrd ${m}/initramfs.img > /tmp/before.txt 2>&1
-          echo "BEFORE: $(grep -c '\.ko' /tmp/before.txt) modules, xen: $(grep -c 'xen' /tmp/before.txt), size $(stat -c %s ${m}/initramfs.img)"
-          cp -a /ctx/system_files/usr/bin/starhaven-gpu-memory /usr/bin/
-          cp -a /ctx/system_files/usr/lib/systemd/system/starhaven-gpu-memory.service /usr/lib/systemd/system/
-          EDITION=dx bash /ctx/build_files/steps/67-gpu-memory.sh > /tmp/67.log 2>&1; echo "STEP67 exit: $?"
-          tail -12 /tmp/67.log
-          systemctl is-enabled starhaven-gpu-memory
-          bash /ctx/build_files/steps/80-initramfs.sh > /tmp/80.log 2>&1; echo "STEP80 exit: $?"
-          grep -v '^+' /tmp/80.log | tail -12 | cut -c1-600
-          lsinitrd ${m}/initramfs.img > /tmp/after.txt 2>&1
-          echo "AFTER: $(grep -c '\.ko' /tmp/after.txt) modules, xen: $(grep -c 'xen' /tmp/after.txt), size $(stat -c %s ${m}/initramfs.img)"
-          echo "modules gone from the initramfs:"; diff <(grep '\.ko' /tmp/before.txt | awk '{print $NF}' | sort) <(grep '\.ko' /tmp/after.txt | awk '{print $NF}' | sort) | grep '^[<>]' | sed 's#usr/lib/modules/[^/]*/kernel/##' | tr '\n' ' '; echo
-          echo "--- menu"
-          menu=$(find /usr/share/omarchy -name omarchy-menu.jsonc -path '*default/omarchy/*' | sed -n 1p)
-          python3 /ctx/build_files/menu-patch.py "${menu}" /ctx/build_files/menu-patch.json; echo "MENU exit: $?"
-          grep -n 'gpu-memory\|hybrid-gpu-off' "${menu}" | cut -c1-330
-          echo "--- mini"
-          cp -a /ctx/system_files/usr/bin/starhaven-gpu-memory /usr/bin/
-          systemctl disable starhaven-gpu-memory >/dev/null 2>&1
-          EDITION=mini bash /ctx/build_files/steps/67-gpu-memory.sh 2>&1 | tail -2; ls /usr/bin/starhaven-gpu-memory /usr/lib/systemd/system/starhaven-gpu-memory.service 2>&1
-          rm -rf /var/tmp /var/log /var/lib /var/cache 2>/dev/null
-          bootc container lint --no-truncate 2>&1 | tail -6; echo "LINT exit: $?"
-          EOS
-          sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp ghcr.io/markus-peter/starhaven:b9ea6869cdc5537988904d522a9f9c99ffdb06a1 bash /in.sh
+          mkdir -p shots
+          qemu-img create -q -f qcow2 disk.qcow2 24G
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
+          start() { # start <name> [extra qemu arguments]
+            name=$1; shift
+            sudo qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 6144 -smp 4 \
+              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+              -drive if=pflash,format=raw,file=vars.fd \
+              -drive file=disk.qcow2,format=qcow2,if=virtio \
+              -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+              -device virtio-serial -chardev socket,path=/tmp/qga.sock,server=on,wait=off,id=qga0 \
+              -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0 \
+              -qmp unix:/tmp/qmp.sock,server=on,wait=off \
+              -device virtio-vga -display none -serial "file:/tmp/serial-${name}.log" -pidfile /tmp/qemu.pid -daemonize "$@"
+            sleep 1; sudo chmod 666 /tmp/qga.sock /tmp/qmp.sock
+          }
+          stop() { sudo kill "$(sudo cat /tmp/qemu.pid)" 2>/dev/null; sleep 3; sudo rm -f /tmp/qga.sock /tmp/qmp.sock; }
+          shot() { python3 probe/qmp.py /tmp/qmp.sock shot "/tmp/$1.png" >/dev/null 2>&1; sudo cp "/tmp/$1.png" shots/ 2>/dev/null; sudo chmod a+r shots/* 2>/dev/null; }
+          key() { python3 probe/qmp.py /tmp/qmp.sock key "$@"; }
+          declare -f start stop shot key > /tmp/fn.sh
+
+          start walk -cdrom starhaven.iso
+          sleep 8;  shot walk-0-bootmenu
+          sleep 40; shot walk-1-after-48s
+          sleep 45; shot walk-2-menu
+          key ret;  sleep 4; shot walk-3-disks
+          key ret;  sleep 3; shot walk-4-confirm
+          stop
+          ls -l shots
+      - name: Install unattended from the ISO to an empty disk
+        run: |
+          set +e
+          source /tmp/fn.sh
+          start install -cdrom starhaven.iso -smbios type=11,value=io.systemd.credential:starhaven.install.auto=/dev/vda
+          for i in $(seq 1 150); do
+            sudo kill -0 "$(sudo cat /tmp/qemu.pid 2>/dev/null)" 2>/dev/null || break
+            if [ "$i" = 6 ] || [ "$i" = 30 ]; then shot "install-at-$((i*10))s"; fi
+            sleep 10
+          done
+          echo "the VM ran for about $((i*10)) seconds"
+          sudo kill -0 "$(sudo cat /tmp/qemu.pid 2>/dev/null)" 2>/dev/null && { echo "still running: giving up"; shot install-stuck; stop; }
+          echo "--- installer log (serial console)"; sudo cat /tmp/serial-install.log | tr -d '\r' | cut -c1-220 | tail -60
+          qemu-img info disk.qcow2 | sed -n 1,6p
+      - name: Boot the installed disk (no ISO)
+        run: |
+          set +e
+          source /tmp/fn.sh
+          g() { python3 probe/qga.py /tmp/qga.sock "$@"; }
+          start first-boot
+          g 300 'echo agent up; uptime'
+          sleep 60; shot installed-1
+          g 120 'echo "edition: $(cat /usr/share/starhaven/edition) hardware: $(cat /usr/share/starhaven/hardware)"; echo "cmdline: $(cut -c1-260 /proc/cmdline)"; bootc status 2>&1 | sed -n 1,25p; echo "--- failed units"; systemctl --failed --no-legend; echo "--- first boot"; for u in starhaven-first-boot omarchy-provision-owner starhaven-user-setup greetd; do echo "$u: $(systemctl is-active $u 2>&1)"; done; ls /var/lib/omarchy/provisioning 2>&1; echo "--- users"; awk -F: "\$3>=1000 && \$3<60000" /etc/passwd; echo "--- disk"; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS | sed -n 1,12p; bootctl list --no-pager 2>&1 | grep -E "title|id:|sort-key" | cut -c1-160; ls /usr/share/starhaven/live 2>&1'
+          sleep 30; shot installed-2
+          g 30 'systemctl poweroff'; sleep 8; stop
+          echo "--- serial"; sudo tail -5 /tmp/serial-first-boot.log | cut -c1-200
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-probe
+          path: |
+            shots/
+          retention-days: 3

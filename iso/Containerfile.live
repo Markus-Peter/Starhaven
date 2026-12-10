@@ -1,0 +1,17 @@
+# The live system on the installer ISO: the Starhaven image itself, with the
+# installer on the first console instead of the desktop. Nothing of this is in
+# the installed system: the installer installs the unchanged image.
+ARG IMAGE
+FROM ${IMAGE}
+COPY iso/live/ /
+RUN set -eux; \
+    chmod 0755 /usr/lib/starhaven/installer/starhaven-install; \
+    systemctl set-default multi-user.target; \
+    systemctl mask \
+        greetd.service getty@tty1.service \
+        starhaven-first-boot.service starhaven-user-setup.service omarchy-provision-owner.service \
+        starhaven-auto-update.timer starhaven-auto-update.service starhaven-image-status.service \
+        starhaven-flatpak-setup.service starhaven-gpu-memory.service starhaven-boot-timeout.service \
+        tccd.service tccd-sleep.service; \
+    systemctl enable starhaven-installer.service; \
+    echo live > /usr/share/starhaven/live
