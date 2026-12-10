@@ -39,11 +39,13 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 FROM stable-base AS system
 # Edition: which apps of apps/apps.tsv are in the image (build_files/generated/<edition>/).
 ARG EDITION=dx
+# Hardware spin: all (any machine) or tuxedo (build_files/hardware/<name>.sh).
+ARG HARDWARE=all
 COPY --from=bootc-builder /output /
 RUN --mount=type=tmpfs,dst=/tmp --mount=type=tmpfs,dst=/root \
     --mount=type=tmpfs,dst=/etc/pacman.d/gnupg \
     --mount=type=bind,from=ctx,source=/,target=/ctx \
-    EDITION=${EDITION} /ctx/build_files/build.sh
+    EDITION=${EDITION} HARDWARE=${HARDWARE} /ctx/build_files/build.sh
 
 # Final filesystem layout in its own RUN: it replaces /root with a symlink,
 # so /root must not be a tmpfs mount here.
