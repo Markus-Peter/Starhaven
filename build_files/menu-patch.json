@@ -31,5 +31,12 @@
     "label": "VSCodium",
     "disabled": "omarchy-pkg-present vscodium",
     "action": "omarchy-launch-floating-terminal-with-presentation 'echo Installing VSCodium...; omarchy-pkg-add vscodium && (setsid uwsm-app -- gtk-launch codium >/dev/null 2>&1 &)'"
+  },
+  "trigger.hardware.gpu-memory": {
+    "_after": "trigger.hardware.hybrid-gpu-off",
+    "label": "GPU Memory for AI",
+    "description": "How much RAM the integrated AMD GPU may use for local models",
+    "when": "[[ -x /usr/bin/starhaven-gpu-memory ]] && starhaven-gpu-memory detect",
+    "action": "omarchy-launch-floating-terminal-with-presentation 'starhaven-gpu-memory menu'"
   }
 }

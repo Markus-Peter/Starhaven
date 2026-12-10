@@ -26,6 +26,19 @@ printf 'omit_drivers+=" amdgpu radeon i915 xe nouveau nvidia nvidia_drm nvidia_m
 mapfile -t kernels < <(find /usr/lib/modules -mindepth 2 -maxdepth 2 -name vmlinuz -printf '%h\n')
 test "${#kernels[@]}" -eq 1
 kver="$(basename "${kernels[0]}")"
+
+# ttm (the GPU memory manager) must load from the system, never from the
+# initramfs: its limit is a machine's own setting in /etc/modprobe.d
+# (starhaven-gpu-memory), which the initramfs does not have. A few small
+# drivers for virtual machines need ttm and would bring it in, so they and
+# ttm stay out; they load from the system like the big GPU drivers.
+mapfile -t ttm_users < <(grep -E ':.*/ttm\.ko' "/usr/lib/modules/${kver}/modules.dep" \
+    | cut -d: -f1 | sed -e 's#.*/##' -e 's#\.ko.*$##' | tr '-' '_' | sort -u)
+test "${#ttm_users[@]}" -ge 3
+printf 'omit_drivers+=" ttm %s "\n' "${ttm_users[*]}" \
+    > /usr/lib/dracut/dracut.conf.d/33-starhaven-no-ttm.conf
+cat /usr/lib/dracut/dracut.conf.d/33-starhaven-no-ttm.conf
+
 dracut --force --kver "${kver}" "/usr/lib/modules/${kver}/initramfs.img"
 
 # The initramfs carries Plymouth and the theme.
@@ -36,6 +49,12 @@ grep -qE '/plymouthd$' /tmp/initramfs.txt
 grep -q 'usr/share/plymouth/themes/starhaven-placeholder/starhaven-placeholder.plymouth' /tmp/initramfs.txt
 grep -q 'usr/share/plymouth/themes/starhaven-placeholder/watermark.png' /tmp/initramfs.txt
 grep -q 'two-step.so' /tmp/initramfs.txt
+# ... and not ttm.
+if grep -E '/ttm\.ko' /tmp/initramfs.txt; then
+    echo "FAIL: ttm is in the initramfs (see the comment above)" >&2
+    exit 1
+fi
+grep -E 'drivers/gpu/.*\.ko' /tmp/initramfs.txt | awk '{print $NF}' | sed 's#.*/##' | tr '\n' ' ' || true
 # Size guard: two of these plus two kernels must fit on the EFI system partition.
 size_mb=$(( $(stat -c %s "/usr/lib/modules/${kver}/initramfs.img") / 1048576 ))
 echo "initramfs: ${size_mb} MiB"

@@ -275,6 +275,12 @@ jobs:
           echo "omarchy-provision-owner: $(systemctl is-enabled omarchy-provision-owner 2>&1) / $(systemctl is-active omarchy-provision-owner), pending: $(ls /var/lib/omarchy/provisioning/ 2>&1 | tr "\n" " ")"
           ls -la /var/home/starhaven/.local/state/omarchy/done 2>&1 || true
           cat /var/home/starhaven/.local/state/omarchy/current/theme.name 2>&1 || true
+          echo "--- GPU memory (integrated AMD GPUs; nothing may happen in this VM)"
+          starhaven-gpu-memory status 2>&1
+          echo "service: $(systemctl is-enabled starhaven-gpu-memory 2>&1) / $(systemctl show starhaven-gpu-memory -p Result --value 2>&1), done marker: $(ls /var/lib/starhaven/gpu-memory-auto.done 2>&1)"
+          journalctl -b -u starhaven-gpu-memory --no-pager -o cat 2>&1 | tail -4
+          if [ -e /etc/modprobe.d/starhaven-gpu-memory.conf ]; then echo "GPU-MEMORY: a setting was written (must not happen here)"; else echo "GPU-MEMORY: no setting written"; fi
+          lsmod | grep -E '^ttm ' || echo "ttm not loaded"
           echo "--- hardware spin"
           echo "hardware: $(cat /usr/share/starhaven/hardware 2>&1)"
           cat /usr/share/starhaven/hardware-software.txt 2>/dev/null
@@ -319,6 +325,10 @@ jobs:
           fi
           if ! printf '%s\n' "${out}" | grep -q 'FLATPAK-SETUP dry run: ok'; then
             echo "FAIL: the app store setup script does not run cleanly" >&2
+            exit 1
+          fi
+          if ! printf '%s\n' "${out}" | grep -q 'GPU-MEMORY: no setting written'; then
+            echo "FAIL: the GPU memory default must do nothing on a machine without an integrated AMD GPU" >&2
             exit 1
           fi
           errors=$(printf '%s\n' "${out}" | sed -n "/--- script errors in Starhaven's own units/,/--- end of script errors/p" | sed '1d;$d')

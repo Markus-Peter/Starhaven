@@ -1,0 +1,15 @@
+# DX and up: on a machine whose only GPU is an integrated AMD one, let the GPU
+# use more of the RAM for local AI models (starhaven-gpu-memory auto). Once per
+# machine: a later `set` or `reset` by the user is never overwritten. The value
+# applies from the next boot.
+[Unit]
+Description=Starhaven: GPU memory default for integrated AMD GPUs
+ConditionPathExists=!/var/lib/starhaven/gpu-memory-auto.done
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/starhaven-gpu-memory auto --first-boot
+
+[Install]
+WantedBy=multi-user.target
