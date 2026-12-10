@@ -8,90 +8,37 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 75
     env:
-      IMAGE: ghcr.io/markus-peter/starhaven:mini
-      TARGET: ghcr.io/markus-peter/starhaven:mini
+      IMAGE: ghcr.io/markus-peter/starhaven
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: iso-installer
       - name: Free up disk space
         uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
         with:
           skip-if-available: "50"
       - name: Tools
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo >/dev/null
-          ls -l /dev/kvm; df -h / | tail -1; xorriso -version 2>&1 | sed -n 1p; skopeo --version
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo > /dev/null
+          ls -l /dev/kvm
       - name: Build the ISO
         run: |
+          set -euo pipefail
+          mkdir -p output
+          bash iso/build-iso.sh "${IMAGE}:mini" "${IMAGE}:mini" "Starhaven Mini" "$PWD/output/starhaven-mini.iso"
+          sudo rm -rf iso-work
+          ls -lh output
+      - name: Install from the ISO in a VM and boot the result
+        run: |
           set -o pipefail
-          time bash iso/build-iso.sh "${IMAGE}" "${TARGET}" "Starhaven Mini" "$PWD/starhaven.iso"
-          df -h / | tail -1
-          echo "--- where the first-boot screen gets its tagline"
-          sudo podman run --rm "${IMAGE}" bash -c 'grep -rIl "Agentic Linux\|by DHH" /usr/share/omarchy /usr/bin /usr/lib/omarchy* /etc 2>/dev/null | sed -n 1,20p; grep -rIn "Agentic Linux\|by DHH\|Start Setup" /usr/share/omarchy /usr/bin 2>/dev/null | cut -c1-220 | sed -n 1,20p; echo "edition $(cat /usr/share/starhaven/edition)"; du -sxh / 2>/dev/null | tail -1'
-      - name: Boot the ISO and walk through the installer (screenshots, nothing is installed)
-        run: |
-          set +e
-          mkdir -p shots
-          qemu-img create -q -f qcow2 disk.qcow2 24G
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
-          start() { # start <name> [extra qemu arguments]
-            name=$1; shift
-            sudo qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 6144 -smp 4 \
-              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
-              -drive if=pflash,format=raw,file=vars.fd \
-              -drive file=disk.qcow2,format=qcow2,if=virtio \
-              -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
-              -device virtio-serial -chardev socket,path=/tmp/qga.sock,server=on,wait=off,id=qga0 \
-              -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0 \
-              -qmp unix:/tmp/qmp.sock,server=on,wait=off \
-              -device virtio-vga -display none -serial "file:/tmp/serial-${name}.log" -pidfile /tmp/qemu.pid -daemonize "$@"
-            sleep 1; sudo chmod 666 /tmp/qga.sock /tmp/qmp.sock
-          }
-          stop() { sudo kill "$(sudo cat /tmp/qemu.pid)" 2>/dev/null; sleep 3; sudo rm -f /tmp/qga.sock /tmp/qmp.sock; }
-          shot() { python3 probe/qmp.py /tmp/qmp.sock shot "/tmp/$1.png" >/dev/null 2>&1; sudo cp "/tmp/$1.png" shots/ 2>/dev/null; sudo chmod a+r shots/* 2>/dev/null; }
-          key() { python3 probe/qmp.py /tmp/qmp.sock key "$@"; }
-          declare -f start stop shot key > /tmp/fn.sh
-
-          start walk -cdrom starhaven.iso
-          sleep 8;  shot walk-0-bootmenu
-          sleep 40; shot walk-1-after-48s
-          sleep 45; shot walk-2-menu
-          key ret;  sleep 4; shot walk-3-disks
-          key ret;  sleep 3; shot walk-4-confirm
-          stop
-          ls -l shots
-      - name: Install unattended from the ISO to an empty disk
-        run: |
-          set +e
-          source /tmp/fn.sh
-          start install -cdrom starhaven.iso -smbios type=11,value=io.systemd.credential:starhaven.install.auto=/dev/vda
-          for i in $(seq 1 150); do
-            sudo kill -0 "$(sudo cat /tmp/qemu.pid 2>/dev/null)" 2>/dev/null || break
-            if [ "$i" = 6 ] || [ "$i" = 30 ]; then shot "install-at-$((i*10))s"; fi
-            sleep 10
-          done
-          echo "the VM ran for about $((i*10)) seconds"
-          sudo kill -0 "$(sudo cat /tmp/qemu.pid 2>/dev/null)" 2>/dev/null && { echo "still running: giving up"; shot install-stuck; stop; }
-          echo "--- installer log (serial console)"; sudo cat /tmp/serial-install.log | tr -d '\r' | cut -c1-220 | tail -60
-          qemu-img info disk.qcow2 | sed -n 1,6p
-      - name: Boot the installed disk (no ISO)
-        run: |
-          set +e
-          source /tmp/fn.sh
-          g() { python3 probe/qga.py /tmp/qga.sock "$@"; }
-          start first-boot
-          sleep 45; shot installed-0-45s
-          g 400 'echo agent up; uptime'
-          shot installed-1-agent-up
-          g 60 'systemd-analyze 2>&1 | sed -n 1,3p; systemd-analyze blame --no-pager 2>&1 | sed -n 1,12p; journalctl -b --no-pager -o short-monotonic 2>&1 | grep -i -E "timed out|timeout|waiting|qemu-guest|Reached target (Multi|Graphical)|Startup finished" | sed -n 1,25p | cut -c1-180'
-          g 120 'echo "edition: $(cat /usr/share/starhaven/edition) hardware: $(cat /usr/share/starhaven/hardware)"; echo "cmdline: $(cut -c1-260 /proc/cmdline)"; bootc status 2>&1 | sed -n 1,25p; echo "--- failed units"; systemctl --failed --no-legend; echo "--- first boot"; for u in starhaven-first-boot omarchy-provision-owner starhaven-user-setup greetd; do echo "$u: $(systemctl is-active $u 2>&1)"; done; ls /var/lib/omarchy/provisioning 2>&1; echo "--- users"; awk -F: "\$3>=1000 && \$3<60000" /etc/passwd; echo "--- disk"; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS | sed -n 1,12p; bootctl list --no-pager 2>&1 | grep -E "title|id:|sort-key" | cut -c1-160; ls /usr/share/starhaven/live 2>&1'
-          sleep 5; shot installed-2
-          g 30 'systemctl poweroff'; sleep 8; stop
-          echo "--- serial"; sudo tail -5 /tmp/serial-first-boot.log | cut -c1-200
-      - name: Screenshots into the log (base64)
+          bash iso/test/test-iso.sh "output/starhaven-mini.iso" "${IMAGE}:mini" shots | tee /tmp/iso-test.txt
+          grep -q '^ISO-TEST: ok$' /tmp/iso-test.txt
+      - name: Screenshots (base64, for reading the screens from the log)
         if: always()
         run: |
           for f in shots/*.png; do
-            [ -f "$f" ] || continue
+            [ -s "$f" ] || continue
             echo "SHOT-BEGIN $(basename "$f") $(stat -c %s "$f")"
             base64 -w 200 "$f"
             echo "SHOT-END"
