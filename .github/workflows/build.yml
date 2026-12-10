@@ -35,10 +35,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the image tag. dx on any hardware is also "latest".
-          - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
-          - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+          # variant = the image tag. Only mini is built for now (installer work).
+          # dx and tuxedo-dx are switched off to save build time; take the "#" away
+          # in all three jobs to build them again. Their last build is 15dc158.
           - { variant: mini, edition: mini, hardware: all, tags: "mini" }
+          # - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
+          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
@@ -159,10 +161,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the image tag. dx on any hardware is also "latest".
-          - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
-          - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+          # variant = the image tag. Only mini is built for now (installer work).
+          # dx and tuxedo-dx are switched off to save build time; take the "#" away
+          # in all three jobs to build them again. Their last build is 15dc158.
           - { variant: mini, edition: mini, hardware: all, tags: "mini" }
+          # - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
+          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
@@ -354,10 +358,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the image tag. dx on any hardware is also "latest".
-          - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
-          - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+          # variant = the image tag. Only mini is built for now (installer work).
+          # dx and tuxedo-dx are switched off to save build time; take the "#" away
+          # in all three jobs to build them again. Their last build is 15dc158.
           - { variant: mini, edition: mini, hardware: all, tags: "mini" }
+          # - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
+          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
