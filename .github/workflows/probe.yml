@@ -77,17 +77,20 @@ jobs:
           source /tmp/fn.sh
           g() { python3 probe/qga.py /tmp/qga.sock "$@"; }
           start first-boot
-          g 300 'echo agent up; uptime'
-          sleep 60; shot installed-1
+          sleep 45; shot installed-0-45s
+          g 400 'echo agent up; uptime'
+          shot installed-1-agent-up
+          g 60 'systemd-analyze 2>&1 | sed -n 1,3p; systemd-analyze blame --no-pager 2>&1 | sed -n 1,12p; journalctl -b --no-pager -o short-monotonic 2>&1 | grep -i -E "timed out|timeout|waiting|qemu-guest|Reached target (Multi|Graphical)|Startup finished" | sed -n 1,25p | cut -c1-180'
           g 120 'echo "edition: $(cat /usr/share/starhaven/edition) hardware: $(cat /usr/share/starhaven/hardware)"; echo "cmdline: $(cut -c1-260 /proc/cmdline)"; bootc status 2>&1 | sed -n 1,25p; echo "--- failed units"; systemctl --failed --no-legend; echo "--- first boot"; for u in starhaven-first-boot omarchy-provision-owner starhaven-user-setup greetd; do echo "$u: $(systemctl is-active $u 2>&1)"; done; ls /var/lib/omarchy/provisioning 2>&1; echo "--- users"; awk -F: "\$3>=1000 && \$3<60000" /etc/passwd; echo "--- disk"; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS | sed -n 1,12p; bootctl list --no-pager 2>&1 | grep -E "title|id:|sort-key" | cut -c1-160; ls /usr/share/starhaven/live 2>&1'
-          sleep 30; shot installed-2
+          sleep 5; shot installed-2
           g 30 'systemctl poweroff'; sleep 8; stop
           echo "--- serial"; sudo tail -5 /tmp/serial-first-boot.log | cut -c1-200
-      - name: Upload screenshots and logs
+      - name: Screenshots into the log (base64)
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: iso-probe
-          path: |
-            shots/
-          retention-days: 3
+        run: |
+          for f in shots/*.png; do
+            [ -f "$f" ] || continue
+            echo "SHOT-BEGIN $(basename "$f") $(stat -c %s "$f")"
+            base64 -w 200 "$f"
+            echo "SHOT-END"
+          done
