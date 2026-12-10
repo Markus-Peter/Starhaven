@@ -4,38 +4,28 @@ on:
   push:
     branches: [probe]
 jobs:
-  tuxedo-step:
+  ttm:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: tuxedo-spin
-      - name: Run the TUXEDO hardware step inside the published image
+      - name: Where ttm lives in the published image
         run: |
           set +e
           cat > /tmp/in.sh <<'EOS'
-          set -x
-          mkdir -p /var/cache/pacman/pkg /var/tmp /var/log
-          bash /ctx/build_files/pacman-keys.sh > /dev/null 2>&1; echo "KEYS exit: $?"
-          pacman -Sy 2>&1 | tail -3
-          du -sx / 2>/dev/null | cut -f1 > /tmp/size-before
-          HARDWARE=tuxedo bash /ctx/build_files/steps/66-hardware.sh; echo "STEP66 exit: $?"
-          set +x
-          echo "--- after"
-          ls -d /starhaven-tuxedo-build 2>&1
-          pacman -Q linux-headers pahole libayatana-appindicator 2>&1
-          cat /usr/share/starhaven/hardware /usr/share/starhaven/hardware-software.txt
-          kver=$(ls /usr/lib/modules)
-          ls /usr/lib/modules/${kver}/updates/tuxedo | tr '\n' ' '; echo
-          modinfo -k ${kver} tuxedo_keyboard | grep -E '^(filename|vermagic|version)'
-          modinfo -k ${kver} -n tuxedo_nb04_wmi_ab uniwill_wmi tuxedo_io
-          systemctl is-enabled tccd tccd-sleep
-          ls -l /usr/bin/tuxedo-control-center /opt/tuxedo-control-center/chrome-sandbox
-          ls /usr/lib/udev/rules.d | grep -i -E 'tuxedo|webcam'; ls -l /usr/lib/udev/hwdb.bin /etc/udev/hwdb.bin 2>&1
-          echo "size before/after (KiB): $(cat /tmp/size-before) $(du -sx / 2>/dev/null | cut -f1)"
-          timeout 20 /opt/tuxedo-control-center/resources/dist/tuxedo-control-center/data/service/tccd --version 2>&1 | sed -n 1,5p; echo "tccd --version exit: $?"
-          rm -rf /var/cache /var/tmp /var/log /var/lib 2>/dev/null; ls -A /var
-          bootc container lint --no-truncate 2>&1 | tail -25; echo "LINT exit: $?"
+          kver=$(ls /usr/lib/modules); m=/usr/lib/modules/${kver}
+          echo "KVER ${kver}"
+          echo "--- ttm module"; modinfo -k ${kver} -n ttm; grep -c 'ttm' ${m}/modules.builtin; grep 'ttm' ${m}/modules.builtin
+          modinfo -k ${kver} -F parm ttm
+          echo "--- modules that need ttm"; grep -E ':.*/ttm\.ko' ${m}/modules.dep | cut -d: -f1 | tr '\n' ' '; echo
+          echo "--- initramfs"; ls -la ${m}/initramfs.img
+          lsinitrd ${m}/initramfs.img > /tmp/li.txt 2>&1; wc -l /tmp/li.txt
+          echo "ttm in initramfs:"; grep -E 'ttm' /tmp/li.txt
+          echo "gpu modules in initramfs:"; grep -E 'drivers/gpu/.*\.ko' /tmp/li.txt | awk '{print $NF}' | sed 's#.*/##' | tr '\n' ' '; echo
+          echo "modprobe.d in initramfs:"; grep -E 'modprobe\.d' /tmp/li.txt | awk '{print $NF}'
+          echo "--- dracut conf"; cat /usr/lib/dracut/dracut.conf.d/*.conf
+          echo "--- menu keys"; menu=$(find /usr/share/omarchy -name omarchy-menu.jsonc -path '*default/omarchy/*' | sed -n 1p); echo ${menu}
+          grep -o '"[a-z.-]*": *{[^}]*}' ${menu} | grep -E '^"(setup|system|trigger|toggle|style|learn)[a-z.-]*"' | cut -c1-230 | sed -n 1,60p
+          grep -o '^ *"[a-z-]*":' ${menu} | sort -u | tr '\n' ' '
+          ls /usr/share/omarchy/bin | grep -E 'terminal|present|launch' | tr '\n' ' '
           EOS
-          sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp --tmpfs /etc/pacman.d/gnupg ghcr.io/markus-peter/starhaven:816d1232254dc566279dd042b76318cbace94c92 bash /in.sh
+          sudo podman run --rm -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp ghcr.io/markus-peter/starhaven:b9ea6869cdc5537988904d522a9f9c99ffdb06a1 bash /in.sh
