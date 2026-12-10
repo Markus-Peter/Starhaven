@@ -61,7 +61,8 @@ depmod -a "${kver}"
 
 for module in tuxedo_keyboard tuxedo_io uniwill_wmi clevo_wmi clevo_acpi tuxedo_nb04_wmi_ab; do
     file=$(modinfo -k "${kver}" -n "${module}")
-    [[ ${file} == "${dest}/"* ]]
+    # modinfo names the path through /lib, a link to /usr/lib.
+    [[ ${file} == */updates/tuxedo/"${module}".ko ]]
     vermagic=$(modinfo -k "${kver}" -F vermagic "${module}")
     [[ ${vermagic} == "${kver} "* ]]
 done
