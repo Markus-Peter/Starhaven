@@ -4,28 +4,40 @@ on:
   push:
     branches: [probe]
 jobs:
-  ttm:
+  gpu-memory:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      - name: Where ttm lives in the published image
+      - uses: actions/checkout@v4
+        with:
+          ref: gpu-memory
+      - name: Run the GPU memory and initramfs steps inside the published image
         run: |
           set +e
           cat > /tmp/in.sh <<'EOS'
+          mkdir -p /var/tmp /var/log
           kver=$(ls /usr/lib/modules); m=/usr/lib/modules/${kver}
-          echo "KVER ${kver}"
-          echo "--- ttm module"; modinfo -k ${kver} -n ttm; grep -c 'ttm' ${m}/modules.builtin; grep 'ttm' ${m}/modules.builtin
-          modinfo -k ${kver} -F parm ttm
-          echo "--- modules that need ttm"; grep -E ':.*/ttm\.ko' ${m}/modules.dep | cut -d: -f1 | tr '\n' ' '; echo
-          echo "--- initramfs"; ls -la ${m}/initramfs.img
-          lsinitrd ${m}/initramfs.img > /tmp/li.txt 2>&1; wc -l /tmp/li.txt
-          echo "ttm in initramfs:"; grep -E 'ttm' /tmp/li.txt
-          echo "gpu modules in initramfs:"; grep -E 'drivers/gpu/.*\.ko' /tmp/li.txt | awk '{print $NF}' | sed 's#.*/##' | tr '\n' ' '; echo
-          echo "modprobe.d in initramfs:"; grep -E 'modprobe\.d' /tmp/li.txt | awk '{print $NF}'
-          echo "--- dracut conf"; cat /usr/lib/dracut/dracut.conf.d/*.conf
-          echo "--- menu keys"; menu=$(find /usr/share/omarchy -name omarchy-menu.jsonc -path '*default/omarchy/*' | sed -n 1p); echo ${menu}
-          grep -o '"[a-z.-]*": *{[^}]*}' ${menu} | grep -E '^"(setup|system|trigger|toggle|style|learn)[a-z.-]*"' | cut -c1-230 | sed -n 1,60p
-          grep -o '^ *"[a-z-]*":' ${menu} | sort -u | tr '\n' ' '
-          ls /usr/share/omarchy/bin | grep -E 'terminal|present|launch' | tr '\n' ' '
+          lsinitrd ${m}/initramfs.img > /tmp/before.txt 2>&1
+          echo "BEFORE: $(grep -c '\.ko' /tmp/before.txt) modules, xen: $(grep -c 'xen' /tmp/before.txt), size $(stat -c %s ${m}/initramfs.img)"
+          cp -a /ctx/system_files/usr/bin/starhaven-gpu-memory /usr/bin/
+          cp -a /ctx/system_files/usr/lib/systemd/system/starhaven-gpu-memory.service /usr/lib/systemd/system/
+          EDITION=dx bash /ctx/build_files/steps/67-gpu-memory.sh > /tmp/67.log 2>&1; echo "STEP67 exit: $?"
+          tail -12 /tmp/67.log
+          systemctl is-enabled starhaven-gpu-memory
+          bash /ctx/build_files/steps/80-initramfs.sh > /tmp/80.log 2>&1; echo "STEP80 exit: $?"
+          grep -v '^+' /tmp/80.log | tail -12 | cut -c1-600
+          lsinitrd ${m}/initramfs.img > /tmp/after.txt 2>&1
+          echo "AFTER: $(grep -c '\.ko' /tmp/after.txt) modules, xen: $(grep -c 'xen' /tmp/after.txt), size $(stat -c %s ${m}/initramfs.img)"
+          echo "modules gone from the initramfs:"; diff <(grep '\.ko' /tmp/before.txt | awk '{print $NF}' | sort) <(grep '\.ko' /tmp/after.txt | awk '{print $NF}' | sort) | grep '^[<>]' | sed 's#usr/lib/modules/[^/]*/kernel/##' | tr '\n' ' '; echo
+          echo "--- menu"
+          menu=$(find /usr/share/omarchy -name omarchy-menu.jsonc -path '*default/omarchy/*' | sed -n 1p)
+          python3 /ctx/build_files/menu-patch.py "${menu}" /ctx/build_files/menu-patch.json; echo "MENU exit: $?"
+          grep -n 'gpu-memory\|hybrid-gpu-off' "${menu}" | cut -c1-330
+          echo "--- mini"
+          cp -a /ctx/system_files/usr/bin/starhaven-gpu-memory /usr/bin/
+          systemctl disable starhaven-gpu-memory >/dev/null 2>&1
+          EDITION=mini bash /ctx/build_files/steps/67-gpu-memory.sh 2>&1 | tail -2; ls /usr/bin/starhaven-gpu-memory /usr/lib/systemd/system/starhaven-gpu-memory.service 2>&1
+          rm -rf /var/tmp /var/log /var/lib /var/cache 2>/dev/null
+          bootc container lint --no-truncate 2>&1 | tail -6; echo "LINT exit: $?"
           EOS
-          sudo podman run --rm -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp ghcr.io/markus-peter/starhaven:b9ea6869cdc5537988904d522a9f9c99ffdb06a1 bash /in.sh
+          sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp ghcr.io/markus-peter/starhaven:b9ea6869cdc5537988904d522a9f9c99ffdb06a1 bash /in.sh
