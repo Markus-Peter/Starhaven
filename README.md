@@ -87,6 +87,24 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 - **Branding:** placeholder Starhaven wordmark and star (`tools/branding.py` → `build_files/branding`)
   on the login screen, bar, About, screensaver and shutdown icon. Omarchy-branded wallpapers removed.
 
+## Install from the ISO
+
+Every build makes an installer ISO per variant and installs it once in a VM before it
+is offered: Actions → Build Starhaven → run → Artifacts → `starhaven-<variant>-iso-<sha>`
+(about 6 GB; unzip it).
+
+- **UEFI only, Secure Boot off.** Nothing on the ISO is signed yet.
+- Boot it from a USB stick (`sudo dd if=starhaven-mini.iso of=/dev/sdX bs=4M status=progress`)
+  or as a VM's CD (`just vm-iso`).
+- The installer asks for the disk and deletes it completely: no dual boot, no disk
+  encryption yet. It needs no network; the system image is on the ISO.
+- After the restart the first-boot setup asks for language, keyboard and your account.
+- The installed system updates itself from `ghcr.io/markus-peter/starhaven:<variant>`.
+
+How it is made: `iso/build-iso.sh` (the live system is the image itself plus
+`iso/Containerfile.live`; the installer is `iso/live/usr/lib/starhaven/installer/starhaven-install`
+and runs `bootc install to-disk` from the image stored on the ISO). Test: `iso/test/test-iso.sh`.
+
 ## Test in a VM
 
 1. Either update an existing Starhaven VM: `sudo bootc upgrade && sudo systemctl reboot`
