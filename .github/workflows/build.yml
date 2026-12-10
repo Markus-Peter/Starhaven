@@ -117,10 +117,21 @@ jobs:
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | sudo podman login -u "${{ github.actor }}" --password-stdin ghcr.io
           : > /tmp/digests
+          # The registry sometimes answers an upload with an error page (HTTP 400 after
+          # minutes of uploading, 2026-12-10): try three times before giving up.
+          push() {
+            local try
+            for try in 1 2 3; do
+              if sudo podman push "$@"; then return 0; fi
+              echo "push failed (try ${try} of 3)" >&2
+              sleep 60
+            done
+            return 1
+          }
           for tag in ${{ matrix.tags }} "${SHA_TAG}"; do
             # pushed twice so layer annotations are present (podman issue 27796, as in bootcrew/mono)
-            sudo podman push localhost/starhaven:latest "${IMAGE}:${tag}"
-            sudo podman push --digestfile /tmp/digest localhost/starhaven:latest "${IMAGE}:${tag}"
+            push localhost/starhaven:latest "${IMAGE}:${tag}"
+            push --digestfile /tmp/digest localhost/starhaven:latest "${IMAGE}:${tag}"
             sudo cat /tmp/digest >> /tmp/digests
             echo >> /tmp/digests
           done
