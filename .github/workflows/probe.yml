@@ -4,70 +4,62 @@ on:
   push:
     branches: [probe]
 jobs:
-  installed-disk:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 50
-    env:
-      IMAGE: ghcr.io/markus-peter/starhaven
-      NEW: d91912b2f48eed323d98e83a28a4317ed990c161
-      OLD: 5fe322e26b682714228ce866809fc3f9bcc76e4f
+  tuxedo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Free up disk space
-        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
         with:
-          skip-if-available: "40"
-      - name: Tools
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf >/dev/null
-          ls /usr/share/OVMF/ | head -20
-          ls -l /dev/kvm
-      - name: Install to a disk
-        run: |
-          set -euo pipefail
-          sudo podman pull -q "${IMAGE}:${NEW}"
-          mkdir -p output; fallocate -l 24G output/disk.raw
-          sudo podman run --rm --privileged --pid=host -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$PWD/output:/data" \
-            "${IMAGE}:${NEW}" bootc install to-disk --composefs-backend --via-loopback /data/disk.raw --filesystem ext4 --wipe --bootloader systemd 2>&1 | tail -15
-      - name: What a fresh installation has on its EFI system partition
+          ref: main
+      - name: Build tuxedo-drivers for the image's kernel, unpack TCC, inside the published image
         run: |
           set +e
-          loop=$(sudo losetup -fP --show output/disk.raw); sudo udevadm settle
-          for part in "${loop}"p*; do type=$(sudo blkid -o value -s TYPE "${part}"); echo "${part}: ${type:-none}"; [ "${type}" = vfat ] && esp=${part}; done
-          sudo mkdir -p /mnt/esp; sudo mount -o ro "${esp}" /mnt/esp
-          echo "--- loader/loader.conf"; sudo cat /mnt/esp/loader/loader.conf
-          echo "--- loader/"; sudo find /mnt/esp/loader -maxdepth 2 | sort
-          sudo sh -c 'for f in /mnt/esp/loader/entries/*.conf; do echo "--- $f"; cat "$f"; done' | cut -c1-400
-          sudo du -sh /mnt/esp; sudo df -h /mnt/esp | tail -1
-          sudo umount /mnt/esp; sudo losetup -d "${loop}"
-      - name: Boot it, switch to another image, boot again
-        run: |
-          set +e
-          sudo chmod 666 output/disk.raw
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
-          start() {
-            sudo qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 6144 -smp 4 \
-              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
-              -drive if=pflash,format=raw,file=vars.fd \
-              -drive file=output/disk.raw,format=raw,if=virtio \
-              -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
-              -device virtio-serial -chardev socket,path=/tmp/qga.sock,server=on,wait=off,id=qga0 \
-              -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0 \
-              -device virtio-vga -display none -serial file:/tmp/serial-$1.log -pidfile /tmp/qemu.pid -daemonize
-            sudo chmod 666 /tmp/qga.sock
-          }
-          stop() { sudo kill "$(sudo cat /tmp/qemu.pid)" 2>/dev/null; sleep 3; sudo rm -f /tmp/qga.sock; }
-          g() { python3 probe/qga.py /tmp/qga.sock "$@"; }
-          report() {
-            g 120 'echo "cmdline: $(cut -c1-260 /proc/cmdline)"; bootctl list --no-pager 2>&1 | grep -E "^ +(type|title|id|source|sort-key|options)|default|selected" | cut -c1-200; echo "--- bootctl status"; bootctl status --no-pager 2>&1 | grep -iE "timeout|Product|Features|Current Entry|Default Entry" | head; echo "--- efi var"; ls /sys/firmware/efi/efivars | grep -i LoaderConfigTimeout; echo "--- boot-timeout unit"; journalctl -b -u starhaven-boot-timeout --no-pager -o cat | tail -4; ls /var/lib/starhaven; echo "--- bootc status"; bootc status 2>&1 | head -30; echo "--- plymouth"; journalctl -b --no-pager -o cat | grep -iE "plymouth" | head -8; systemctl is-active greetd plymouth-quit; systemctl --failed --no-legend'
-          }
-          echo "=================== boot 1 (fresh installation)"
-          start 1; g 300 'echo agent up; uptime'; sleep 25; report
-          echo "=================== switch to the previous build (stands in for an upgrade)"
-          g 1500 "bootc switch ${IMAGE}:${OLD} 2>&1 | tail -6; echo switch exit: \$?"
-          g 60 'bootc status 2>&1 | head -30'
-          g 30 'systemctl reboot'; sleep 20; stop
-          echo "=================== boot 2"
-          start 2; g 300 'echo agent up; uptime'; sleep 25; report
-          g 30 'systemctl poweroff'; sleep 10; stop
-          echo "=================== serial console, boot 1 (last lines)"; tail -5 /tmp/serial-1.log | cut -c1-200
+          cat > /tmp/in.sh <<'EOS'
+          set -x
+          kver=$(ls /usr/lib/modules); echo "KVER ${kver}"
+          mkdir -p /var/cache/pacman/pkg /var/tmp /var/log
+          bash /ctx/build_files/pacman-keys.sh; echo "KEYS exit: $?"
+          pacman -Sy --noconfirm --needed linux-headers gcc make 2>&1 | tail -25; echo "PACMAN exit: $?"
+          pacman -Q linux linux-headers gcc make
+          ls -d /usr/lib/modules/${kver}/build && ls /usr/lib/modules/${kver}/build | tr '\n' ' '
+          du -sh /usr/lib/modules/${kver}/build/ 2>&1
+          mkdir -p /tmp/w && cd /tmp/w
+          V=4.25.2
+          curl -fsSL -o td.tar.gz "https://gitlab.com/tuxedocomputers/development/packages/tuxedo-drivers/-/archive/v${V}/tuxedo-drivers-v${V}.tar.gz"; echo "GITLAB exit: $?"
+          sha256sum td.tar.gz
+          curl -fsSL -o td-gh.tar.gz "https://github.com/tuxedocomputers/tuxedo-drivers/archive/refs/tags/v${V}.tar.gz"; echo "GITHUB exit: $?"; sha256sum td-gh.tar.gz
+          tar xf td.tar.gz; cd tuxedo-drivers-v${V}
+          ls; cat Makefile | sed -n 1,60p
+          find files -type f | sort
+          for f in $(find files -type f | sort); do echo "=== $f"; sed -n 1,25p "$f"; done 2>&1 | cut -c1-220 | sed -n 1,160p
+          ls LICENSE* debian/copyright 2>&1; grep -rh "SPDX" src | sort | uniq -c | sort -rn | sed -n 1,6p
+          time make -C /usr/lib/modules/${kver}/build M="$PWD/src" modules -j"$(nproc)" > /tmp/w/build.log 2>&1; echo "BUILD exit: $?"
+          grep -n -i "error\|warning" /tmp/w/build.log | sed -n 1,40p
+          tail -8 /tmp/w/build.log
+          find src -name '*.ko' | sort
+          find src -name '*.ko' | wc -l
+          modinfo src/tuxedo_keyboard.ko 2>&1 | grep -E '^(vermagic|version|license|description|alias)' | sed -n 1,12p
+          modinfo src/tuxedo_io/tuxedo_io.ko 2>&1 | grep -E '^(vermagic|version|license)'
+          modinfo -F vermagic /usr/lib/modules/${kver}/kernel/drivers/acpi/video.ko* 2>&1
+          du -ch $(find src -name '*.ko') | tail -1
+          # in-kernel modules that tuxedo-drivers may clash with or replace
+          find /usr/lib/modules/${kver}/kernel -name 'uniwill*' -o -name 'tuxedo*' -o -name 'clevo*' | sed -n 1,10p
+          echo "===================== TCC"
+          cd /tmp/w
+          T=3.1.4
+          curl -fsSL -o tcc.rpm "https://rpm.tuxedocomputers.com/fedora/45/x86_64/base/tuxedo-control-center_${T}.rpm"; echo "TCC exit: $?"
+          sha256sum tcc.rpm; ls -l tcc.rpm
+          mkdir tcc && bsdtar -xf tcc.rpm -C tcc; echo "UNPACK exit: $?"
+          du -sh tcc tcc/*
+          find tcc/etc tcc/usr -type f -o -type l | sort
+          ls tcc/opt/tuxedo-control-center | tr '\n' ' '
+          find tcc -name '*.service' -o -name '*.desktop' -o -name '*.rules' -o -name '*.policy' -o -name '*.conf' | sort
+          for f in $(find tcc -name '*.service' -o -name '*tuxedo-control-center.desktop' -o -name '*.rules' | sort); do echo "=== $f"; cat "$f"; done 2>&1 | cut -c1-200 | sed -n 1,120p
+          find tcc -name 'tccd*' -o -name '*.node' | sed -n 1,20p
+          for b in tcc/opt/tuxedo-control-center/tuxedo-control-center $(find tcc -name tccd -type f); do echo "=== ldd $b"; ldd "$b" 2>&1 | grep -c '=>'; ldd "$b" 2>&1 | grep 'not found'; done
+          pacman -Q libxss nss gtk3 upower xorg-xrandr libayatana-appindicator libappindicator-gtk3 dkms power-profiles-daemon tuned 2>&1
+          pacman -Si xorg-xrandr libayatana-appindicator 2>&1 | grep -E '^(Name|Version|Installed Size|Repository)'
+          systemctl list-unit-files 2>/dev/null | grep -i -E 'power-profiles|tuned|tlp' 
+          ls /opt /usr/lib/opt 2>&1 | tr '\n' ' '
+          EOS
+          sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp:exec,size=6g --tmpfs /etc/pacman.d/gnupg ghcr.io/markus-peter/starhaven:816d1232254dc566279dd042b76318cbace94c92 bash /in.sh
