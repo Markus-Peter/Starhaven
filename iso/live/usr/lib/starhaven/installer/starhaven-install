@@ -33,10 +33,11 @@ disks() {
     local skip
     skip=$(media_disk)
     lsblk -dnpo NAME,SIZE,TYPE,MODEL 2>/dev/null | while read -r name size type model; do
+        model=$(printf '%s' "${model}" | tr -s ' ')
         [[ ${type} == disk ]] || continue
         [[ ${name} == "${skip}" ]] && continue
         [[ ${name} == /dev/zram* || ${name} == /dev/loop* ]] && continue
-        printf '%s  %s  %s\n' "${name}" "${size}" "${model:-}"
+        printf '%s  %s  %s\n' "${name}" "${size}" "${model:-(no model name)}"
     done
 }
 
@@ -51,6 +52,8 @@ install_to() { # install_to <disk>; output on stdout
         return 2
     fi
     say "Installing ${NAME} to ${disk}. Updates will come from ${TARGET}."
+    say "This takes a few minutes. After \"Installing bootloader\" the screen stays quiet for a while: the system is being copied."
+    say ""
     bootc install to-disk --composefs-backend --filesystem ext4 --wipe --bootloader systemd \
         --source-imgref "oci:${SOURCE}" --target-imgref "${TARGET}" "${disk}"
 }
@@ -88,8 +91,7 @@ install_dialog() {
         gum input --placeholder "Press Enter" > /dev/null
         return
     fi
-    gum style --margin "0 2" "Choose the disk to install to. Everything on it will be deleted."
-    choice=$(printf '%s\n' "${list}" | gum choose --header "") || return
+    choice=$(printf '%s\n' "${list}" | gum choose --header "  Choose the disk to install to. Everything on it will be deleted.") || return
     disk=${choice%% *}
     echo
     gum style --margin "0 2" --foreground 9 --bold "This deletes everything on ${choice}."
@@ -115,8 +117,8 @@ install_dialog() {
 
 while true; do
     header
-    gum style --margin "0 2" "This installs ${NAME} on this computer." ""
-    choice=$(gum choose "Install ${NAME}" "Network (Wi-Fi)" "Shell" "Restart" "Power off") || continue
+    choice=$(gum choose --header "  This installs ${NAME} on this computer." \
+        "Install ${NAME}" "Network (Wi-Fi)" "Shell" "Restart" "Power off") || continue
     case ${choice} in
         Install*) install_dialog ;;
         Network*) nmtui || true ;;

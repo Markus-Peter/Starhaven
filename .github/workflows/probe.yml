@@ -8,8 +8,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 75
     env:
-      IMAGE: ghcr.io/markus-peter/starhaven:dx
-      TARGET: ghcr.io/markus-peter/starhaven:dx
+      IMAGE: ghcr.io/markus-peter/starhaven:mini
+      TARGET: ghcr.io/markus-peter/starhaven:mini
     steps:
       - uses: actions/checkout@v4
       - name: Free up disk space
@@ -23,8 +23,10 @@ jobs:
       - name: Build the ISO
         run: |
           set -o pipefail
-          time bash iso/build-iso.sh "${IMAGE}" "${TARGET}" "Starhaven DX" "$PWD/starhaven.iso"
+          time bash iso/build-iso.sh "${IMAGE}" "${TARGET}" "Starhaven Mini" "$PWD/starhaven.iso"
           df -h / | tail -1
+          echo "--- where the first-boot screen gets its tagline"
+          sudo podman run --rm "${IMAGE}" bash -c 'grep -rIl "Agentic Linux\|by DHH" /usr/share/omarchy /usr/bin /usr/lib/omarchy* /etc 2>/dev/null | sed -n 1,20p; grep -rIn "Agentic Linux\|by DHH\|Start Setup" /usr/share/omarchy /usr/bin 2>/dev/null | cut -c1-220 | sed -n 1,20p; echo "edition $(cat /usr/share/starhaven/edition)"; du -sxh / 2>/dev/null | tail -1'
       - name: Boot the ISO and walk through the installer (screenshots, nothing is installed)
         run: |
           set +e
