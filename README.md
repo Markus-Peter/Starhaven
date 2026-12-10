@@ -20,6 +20,7 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 | 5a | Software in the image (Steam, developer tools, virtual machines) | done |
 | 5b | One app table with editions; apps from the vendor into the home folder, Homebrew, Arch container, Podman | in progress |
 | 5c | Hardware spins: TUXEDO (drivers, Control Center), ROG | TUXEDO DX built, not yet tried on the laptop; ROG - |
+| 5d | More GPU memory for local AI on integrated AMD GPUs, DX and up (`starhaven-gpu-memory`, [doc](system_files/usr/share/doc/starhaven/gpu-memory.md)) | built, not yet tried on the laptop |
 | 6 | Installer ISO; first-boot user setup instead of the test user | first-boot setup done |
 
 ## Variants

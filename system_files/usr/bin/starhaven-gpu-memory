@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# starhaven-gpu-memory: how much system RAM an integrated AMD GPU may use.
+#
+# An integrated GPU has only a small reservation from the BIOS; everything else
+# is system RAM it borrows while it needs it (GTT). The kernel caps that at half
+# of the RAM. For local AI models (llama.cpp on Vulkan) a higher cap lets bigger
+# models fit. The cap is the ttm module's pages_limit, in 4 KiB pages; it is read
+# when the GPU driver starts, so a change needs a reboot.
+#
+#   status        what the machine has and what is set
+#   auto          leave the system max(16 GiB, 20 % of RAM), give the GPU the rest
+#   set <GiB>     a value of your own (at least 8 GiB stay for the system)
+#   reset         back to the kernel's default (half of the RAM)
+#   detect        exit 0 on a machine the automatic value is meant for
+#   menu          status plus a choice (used by the Omarchy menu)
+set -euo pipefail
+
+CONF=${STARHAVEN_GPU_MEMORY_CONF:-/etc/modprobe.d/starhaven-gpu-memory.conf}
+STAMP=${STARHAVEN_GPU_MEMORY_STAMP:-/var/lib/starhaven/gpu-memory-auto.done}
+SYS=${STARHAVEN_GPU_MEMORY_SYSFS:-/sys}     # tests point this at a fake tree
+GIB=1048576                                  # KiB in a GiB
+
+memtotal_kib() {
+    if [[ -n ${STARHAVEN_GPU_MEMORY_MEMTOTAL_KIB:-} ]]; then
+        echo "${STARHAVEN_GPU_MEMORY_MEMTOTAL_KIB}"
+    else
+        awk '/^MemTotal:/ { print $2 }' /proc/meminfo
+    fi
+}
+
+gib() { awk -v kib="$1" 'BEGIN { printf "%.1f", kib / 1048576 }'; }
+
+# The automatic value in KiB for a machine with $1 KiB of RAM.
+auto_kib() {
+    local total=$1 reserve gpu half
+    reserve=$(( total / 5 ))
+    (( reserve < 16 * GIB )) && reserve=$(( 16 * GIB ))
+    gpu=$(( total - reserve ))
+    half=$(( total / 2 ))
+    (( gpu < half )) && gpu=${half}
+    echo "${gpu}"
+}
+
+# --- which GPUs the machine has ---------------------------------------------------
+# An integrated AMD GPU is part of the processor: on its PCI slot sit the
+# processor's own devices (vendor 1022: security processor, USB, audio
+# coprocessor). A Radeon card has only its own HDMI audio (vendor 1002) there.
+# The BIOS reservation is no reliable sign: it can be set to many GiB.
+# Read from PCI, so it works before the GPU driver is loaded.
+IGPU=""          # PCI address of the integrated AMD GPU
+OTHER_GPUS=0     # any other display device (a dedicated card, a virtual GPU)
+find_gpus() {
+    local dev class vendor addr sibling integrated
+    IGPU=""
+    OTHER_GPUS=0
+    for dev in "${SYS}"/bus/pci/devices/*; do
+        [[ -r ${dev}/class && -r ${dev}/vendor ]] || continue
+        class=$(<"${dev}/class")
+        [[ ${class} == 0x03* ]] || continue
+        vendor=$(<"${dev}/vendor")
+        addr=${dev##*/}
+        integrated=no
+        if [[ ${vendor} == 0x1002 ]]; then
+            for sibling in "${SYS}/bus/pci/devices/${addr%.*}".*; do
+                [[ ${sibling} != "${dev}" && -r ${sibling}/vendor ]] || continue
+                if [[ $(<"${sibling}/vendor") == 0x1022 ]]; then
+                    integrated=yes
+                fi
+            done
+        fi
+        if [[ ${integrated} == yes && -z ${IGPU} ]]; then
+            IGPU=${addr}
+        else
+            OTHER_GPUS=$(( OTHER_GPUS + 1 ))
+        fi
+    done
+}
+
+# The automatic value is for machines whose only GPU is an integrated AMD one.
+eligible() {
+    find_gpus
+    [[ -n ${IGPU} && ${OTHER_GPUS} -eq 0 ]]
+}
+
+why_not() {
+    if [[ -z ${IGPU} ]]; then
+        echo "This machine has no integrated AMD GPU."
+    else
+        echo "This machine has another GPU besides the integrated AMD one."
+    fi
+}
+
+configured_pages() {
+    [[ -r ${CONF} ]] || return 0
+    sed -n 's/^options ttm pages_limit=\([0-9][0-9]*\)$/\1/p' "${CONF}" | sed -n '1p'
+}
+
+current_pages() {
+    local file=${SYS}/module/ttm/parameters/pages_limit
+    [[ -r ${file} ]] && cat "${file}" || true
+}
+
+as_root() {
+    if (( EUID != 0 )); then
+        exec sudo "$0" "$@"
+    fi
+}
+
+write_conf() { # write_conf <KiB>
+    local kib=$1 pages=$(( $1 / 4 ))
+    install -d "$(dirname "${CONF}")"
+    {
+        echo "# Written by starhaven-gpu-memory: the integrated GPU may use up to $(gib "${kib}") GiB"
+        echo "# of system RAM (ttm pages_limit, in 4 KiB pages). Undo: starhaven-gpu-memory reset"
+        echo "options ttm pages_limit=${pages}"
+    } > "${CONF}"
+    echo "GPU memory limit set to $(gib "${kib}") GiB (${pages} pages). It applies after a reboot."
+}
+
+cmd_status() {
+    local total cur conf file value
+    total=$(memtotal_kib)
+    find_gpus
+    if [[ -n ${IGPU} ]]; then
+        echo "GPU:              integrated AMD GPU at ${IGPU}$( (( OTHER_GPUS > 0 )) && echo ", plus ${OTHER_GPUS} other GPU(s)" )"
+        for file in mem_info_vram_total mem_info_gtt_total; do
+            value=${SYS}/bus/pci/devices/${IGPU}/${file}
+            [[ -r ${value} ]] || continue
+            case ${file} in
+                mem_info_vram_total) echo "BIOS reservation: $(( $(<"${value}") / 1048576 )) MiB" ;;
+                mem_info_gtt_total)  echo "Driver reports:   $(gib $(( $(<"${value}") / 1024 ))) GiB usable (GTT)" ;;
+            esac
+        done
+    else
+        echo "GPU:              no integrated AMD GPU found (${OTHER_GPUS} other GPU(s))"
+    fi
+    echo "RAM:              $(gib "${total}") GiB"
+    cur=$(current_pages)
+    if [[ -n ${cur} ]]; then
+        echo "Limit now:        $(gib $(( cur * 4 ))) GiB (${cur} pages)"
+    else
+        echo "Limit now:        unknown (the ttm module is not loaded)"
+    fi
+    conf=$(configured_pages)
+    if [[ -n ${conf} ]]; then
+        echo "Configured:       $(gib $(( conf * 4 ))) GiB (${conf} pages, ${CONF})"
+        if [[ ${cur} != "${conf}" ]]; then
+            echo "Reboot needed:    yes"
+        else
+            echo "Reboot needed:    no"
+        fi
+    else
+        echo "Configured:       nothing (kernel default: half of the RAM, $(gib $(( total / 2 ))) GiB)"
+        # Without a setting the limit should be about half of the RAM.
+        if [[ -n ${cur} ]] && (( cur * 4 > total / 2 + total / 50 )); then
+            echo "Reboot needed:    yes (the old setting is still active)"
+        else
+            echo "Reboot needed:    no"
+        fi
+    fi
+    echo "Automatic value:  $(gib "$(auto_kib "${total}")") GiB (leaves the system $(gib $(( total - $(auto_kib "${total}") ))) GiB)"
+}
+
+cmd_auto() {
+    local first_boot=no dry_run=no total kib arg
+    for arg in "$@"; do
+        case ${arg} in
+            --first-boot) first_boot=yes ;;
+            --dry-run) dry_run=yes ;;
+            *) echo "unknown option ${arg}" >&2; exit 2 ;;
+        esac
+    done
+    total=$(memtotal_kib)
+    kib=$(auto_kib "${total}")
+
+    if [[ ${dry_run} == yes ]]; then
+        if (( kib <= total / 2 )); then echo "default"; else echo "$(( kib / 4 ))"; fi
+        return 0
+    fi
+
+    if [[ ${first_boot} == yes ]]; then
+        # Once per machine, and never over a setting that is already there.
+        install -d "$(dirname "${STAMP}")"
+        touch "${STAMP}"
+        if [[ -e ${CONF} ]]; then
+            echo "a setting exists already; leaving it"
+            return 0
+        fi
+        if ! eligible; then
+            why_not
+            echo "Nothing to do."
+            return 0
+        fi
+    elif ! eligible; then
+        why_not
+        echo "Not changing anything. For a value of your own: starhaven-gpu-memory set <GiB>"
+        return 1
+    fi
+
+    if (( kib <= total / 2 )); then
+        echo "With $(gib "${total}") GiB of RAM the kernel's default (half of the RAM) is already the right value."
+        return 0
+    fi
+    as_root auto "$@"
+    write_conf "${kib}"
+}
+
+cmd_set() {
+    local value=${1:-} total kib
+    if [[ ! ${value} =~ ^[1-9][0-9]*$ ]]; then
+        echo "usage: starhaven-gpu-memory set <GiB>   (a whole number)" >&2
+        exit 2
+    fi
+    total=$(memtotal_kib)
+    kib=$(( value * GIB ))
+    if (( total - kib < 8 * GIB )); then
+        echo "Refused: ${value} GiB would leave the system less than 8 GiB of its $(gib "${total}") GiB." >&2
+        exit 1
+    fi
+    as_root set "$@"
+    write_conf "${kib}"
+}
+
+cmd_reset() {
+    as_root reset
+    if [[ -e ${CONF} ]]; then
+        rm -f "${CONF}"
+        echo "Setting removed: back to the kernel's default (half of the RAM) after a reboot."
+    else
+        echo "Nothing was set."
+    fi
+}
+
+cmd_menu() {
+    cmd_status
+    echo
+    echo "Nothing is reserved: the GPU takes the memory only while a model uses it."
+    echo "With a very large model loaded, little RAM is left for other apps."
+    echo
+    local choice
+    choice=$(gum choose "Automatic value" "Kernel default (half of the RAM)" "Close") || return 0
+    case ${choice} in
+        Automatic*) cmd_auto || true ;;
+        Kernel*) cmd_reset ;;
+    esac
+}
+
+case ${1:-status} in
+    status) cmd_status ;;
+    auto) shift; cmd_auto "$@" ;;
+    set) shift; cmd_set "$@" ;;
+    reset) cmd_reset ;;
+    detect) if eligible; then exit 0; else exit 1; fi ;;
+    menu) cmd_menu ;;
+    -h|--help|help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "usage: starhaven-gpu-memory [status|auto|set <GiB>|reset|detect|menu]" >&2; exit 2 ;;
+esac
