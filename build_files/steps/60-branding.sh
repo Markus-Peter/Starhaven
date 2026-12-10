@@ -71,3 +71,12 @@ if [[ -d ${bg} ]]; then
     ls -R "${bg}"
     test -n "$(ls "${bg}"/0-liftoff.* 2>/dev/null)"
 fi
+
+# --- First-boot setup: Omarchy's tagline under the wordmark
+tagline='Beautiful, Fun & Agentic Linux by DHH'
+grep -qF "${tagline}" /usr/bin/omarchy-provision-owner
+sed -i "s/${tagline}/Immutable Arch Linux with the Omarchy desktop/" /usr/bin/omarchy-provision-owner
+if grep -q 'by DHH' /usr/bin/omarchy-provision-owner; then
+    echo "FAIL: Omarchy's tagline is still on the first-boot screen" >&2
+    exit 1
+fi

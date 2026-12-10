@@ -28,3 +28,13 @@ vm disk="output/starhaven.qcow2":
         --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no,firmware.feature1.name=enrolled-keys,firmware.feature1.enabled=no \
         --graphics spice,gl.enable=no --video virtio \
         --os-variant archlinux --network default --noautoconsole
+
+# Try the installer ISO in a new VM with an empty disk (UEFI without Secure Boot).
+# The installer's restart stops the VM; start it again in virt-manager and it boots from the disk.
+# Copy the ISO to /var/lib/libvirt/images first so that the VM may read it.
+vm-iso iso="/var/lib/libvirt/images/starhaven-mini.iso" name="starhaven" size="40":
+    virt-install --connect qemu:///system --name {{ name }} --memory 8192 --vcpus 4 \
+        --disk "size={{ size }},bus=virtio" --cdrom "$(realpath {{ iso }})" \
+        --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no,firmware.feature1.name=enrolled-keys,firmware.feature1.enabled=no \
+        --graphics spice,gl.enable=no --video virtio \
+        --os-variant archlinux --network default --noautoconsole

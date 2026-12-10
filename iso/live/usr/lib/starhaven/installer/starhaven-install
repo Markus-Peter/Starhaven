@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Starhaven installer. Runs on the first console of the live system.
+#
+# It writes the image that is on the installation medium to a disk with
+# `bootc install to-disk`, the same way the project's test disk images are made.
+# The installed system then updates itself from the registry (TARGET).
+#
+# Unattended (for the automatic test): the system credential
+# starhaven.install.auto=<disk>, e.g. from QEMU
+#   -smbios type=11,value=io.systemd.credential:starhaven.install.auto=/dev/vda
+# installs without questions, logs to the serial console and powers off.
+set -uo pipefail
+
+MEDIA=/run/initramfs/live
+SOURCE=${MEDIA}/starhaven/image
+TARGET=$(cat "${MEDIA}/starhaven/target" 2>/dev/null || true)
+NAME=$(cat "${MEDIA}/starhaven/name" 2>/dev/null || echo Starhaven)
+LOG=/run/starhaven-install.log
+AUTO_FILE=/run/credentials/@system/starhaven.install.auto
+
+say() { printf '%s\n' "$*"; }
+
+# The disk the live system runs from must not be offered.
+media_disk() {
+    local src parent
+    src=$(findmnt -no SOURCE "${MEDIA}" 2>/dev/null) || return 0
+    parent=$(lsblk -no PKNAME "${src}" 2>/dev/null | sed -n 1p)
+    if [[ -n ${parent} ]]; then echo "/dev/${parent}"; else echo "${src}"; fi
+}
+
+# NAME SIZE MODEL of every disk that can be installed to.
+disks() {
+    local skip
+    skip=$(media_disk)
+    lsblk -dnpo NAME,SIZE,TYPE,MODEL 2>/dev/null | while read -r name size type model; do
+        model=$(printf '%s' "${model}" | tr -s ' ')
+        [[ ${type} == disk ]] || continue
+        [[ ${name} == "${skip}" ]] && continue
+        [[ ${name} == /dev/zram* || ${name} == /dev/loop* ]] && continue
+        printf '%s  %s  %s\n' "${name}" "${size}" "${model:-(no model name)}"
+    done
+}
+
+install_to() { # install_to <disk>; output on stdout
+    local disk=$1
+    if [[ ! -d ${SOURCE} ]]; then
+        say "The system image is not on the installation medium (${SOURCE})."
+        return 2
+    fi
+    if [[ -z ${TARGET} ]]; then
+        say "The installation medium does not say where updates come from (starhaven/target)."
+        return 2
+    fi
+    say "Installing ${NAME} to ${disk}. Updates will come from ${TARGET}."
+    say "This takes a few minutes. After \"Installing bootloader\" the screen stays quiet for a while: the system is being copied."
+    say ""
+    bootc install to-disk --composefs-backend --filesystem ext4 --wipe --bootloader systemd \
+        --source-imgref "oci:${SOURCE}" --target-imgref "${TARGET}" "${disk}"
+}
+
+# --- unattended ------------------------------------------------------------------
+if [[ -r ${AUTO_FILE} ]]; then
+    disk=$(tr -d '[:space:]' < "${AUTO_FILE}")
+    out=/dev/ttyS0
+    [[ -w ${out} ]] || out=/dev/null
+    {
+        say "STARHAVEN-INSTALL: unattended, disk ${disk}"
+        say "disks offered:"; disks
+        install_to "${disk}"
+        code=$?
+        sync
+        if (( code == 0 )); then say "STARHAVEN-INSTALL: ok"; else say "STARHAVEN-INSTALL: failed (${code})"; fi
+    } 2>&1 | tee "${LOG}" | tee "${out}"
+    sleep 2
+    systemctl poweroff
+    sleep 600
+    exit 0
+fi
+
+# --- with a person in front of it ---------------------------------------------------
+header() {
+    clear
+    gum style --border normal --padding "1 3" --margin "1 2" --bold "${NAME} installer"
+}
+
+install_dialog() {
+    local list choice disk
+    list=$(disks)
+    if [[ -z ${list} ]]; then
+        gum style --margin "0 2" "No disk found to install to."
+        gum input --placeholder "Press Enter" > /dev/null
+        return
+    fi
+    choice=$(printf '%s\n' "${list}" | gum choose --header "  Choose the disk to install to. Everything on it will be deleted.") || return
+    disk=${choice%% *}
+    # Two system images must fit side by side (the running one and an update), plus your files.
+    if (( $(lsblk -dnbo SIZE "${disk}" 2>/dev/null || echo 0) < 16 * 1024 * 1024 * 1024 )); then
+        gum style --margin "0 2" --foreground 9 "${disk} is smaller than 16 GB. That is too small for ${NAME}."
+        gum input --placeholder "Press Enter to go back" > /dev/null
+        return
+    fi
+    echo
+    gum style --margin "0 2" --foreground 9 --bold "This deletes everything on ${choice}."
+    gum confirm --default=false "Delete this disk and install ${NAME} on it?" || return
+
+    header
+    if install_to "${disk}" 2>&1 | tee "${LOG}"; then
+        sync
+        echo
+        gum style --margin "0 2" --bold "Done. ${NAME} is installed." \
+            "The computer restarts now. Remove the installation medium when the screen goes dark." \
+            "On the first start you choose your language, keyboard and account."
+        gum input --placeholder "Press Enter to restart" > /dev/null
+        systemctl reboot
+        sleep 600
+    else
+        echo
+        gum style --margin "0 2" --foreground 9 --bold "The installation failed." \
+            "The messages above say why. The full log is in ${LOG}."
+        gum input --placeholder "Press Enter to go back" > /dev/null
+    fi
+}
+
+while true; do
+    header
+    choice=$(gum choose --header "  This installs ${NAME} on this computer." \
+        "Install ${NAME}" "Network (Wi-Fi)" "Shell" "Restart" "Power off") || continue
+    case ${choice} in
+        Install*) install_dialog ;;
+        Network*) nmtui || true ;;
+        Shell) say "Type exit to return to the installer."; bash -l || true ;;
+        Restart) systemctl reboot; sleep 600 ;;
+        Power*) systemctl poweroff; sleep 600 ;;
+    esac
+done
