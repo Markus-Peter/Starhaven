@@ -18,7 +18,7 @@
 #             hide      not offered on Starhaven: its menu entries are hidden
 #   target    packages / app ID / app / installer command / formula / font archive
 #   edition   lowest edition that has it: mini < dx < gamer
-#   hardware  all | tuxedo | rog   (hardware spins; only "all" is built so far)
+#   hardware  all | tuxedo | rog   (apps of a hardware spin; drivers and vendor tools are in build_files/hardware/)
 #   omarchy   the Arch package names Omarchy's scripts ask for (answered by this row)
 #   menu      Omarchy menu entries of this app (hidden when it is in the image or source is "hide")
 #   check     command the app provides (script, brew)

@@ -5,6 +5,8 @@ name: Build Starhaven
 # disk-image : bootc install to-disk -> compressed qcow2 as a workflow artifact (7 days)
 # boot-test and disk-image both follow build and do not wait for each other.
 # Apps: apps/apps.tsv is the source; tools/apps.py generates the per-edition files.
+# Every job runs once per variant (the matrix): dx = any hardware, tags latest and dx;
+# tuxedo-dx = dx plus TUXEDO drivers and Control Center (build_files/hardware/tuxedo.sh).
 
 on:
   push:
@@ -22,13 +24,22 @@ env:
 
 jobs:
   build:
+    name: build (${{ matrix.variant }})
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:
       contents: read
       packages: write
-    outputs:
-      digest: ${{ steps.push.outputs.digest }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # variant = the image tag. dx on any hardware is also "latest".
+          - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
+          - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+    env:
+      # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
+      SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -65,7 +76,10 @@ jobs:
           echo "signing key matches starhaven.pub"
 
       - name: Build image
-        run: sudo podman build --pull=newer -t localhost/starhaven:latest .
+        run: |
+          sudo podman build --pull=newer \
+            --build-arg EDITION=${{ matrix.edition }} --build-arg HARDWARE=${{ matrix.hardware }} \
+            -t localhost/starhaven:latest .
 
       # Split the image into up to 128 content-based layers, so `bootc upgrade`
       # only downloads what changed (same as bootcrew/mono).
@@ -97,7 +111,7 @@ jobs:
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | sudo podman login -u "${{ github.actor }}" --password-stdin ghcr.io
           : > /tmp/digests
-          for tag in latest "${GITHUB_SHA}"; do
+          for tag in ${{ matrix.tags }} "${SHA_TAG}"; do
             # pushed twice so layer annotations are present (podman issue 27796, as in bootcrew/mono)
             sudo podman push localhost/starhaven:latest "${IMAGE}:${tag}"
             sudo podman push --digestfile /tmp/digest localhost/starhaven:latest "${IMAGE}:${tag}"
@@ -131,6 +145,7 @@ jobs:
         run: df -h
 
   boot-test:
+    name: boot-test (${{ matrix.variant }})
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
@@ -138,6 +153,16 @@ jobs:
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # variant = the image tag. dx on any hardware is also "latest".
+          - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
+          - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+    env:
+      # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
+      SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
     steps:
       - name: Free up disk space
         uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
@@ -154,7 +179,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "${GITHUB_TOKEN}" | podman login -u "${{ github.actor }}" --password-stdin ghcr.io
-          podman pull "${IMAGE}:${GITHUB_SHA}"
+          podman pull "${IMAGE}:${SHA_TAG}"
 
       - name: Boot in a VM and report
         env:
@@ -250,6 +275,17 @@ jobs:
           echo "omarchy-provision-owner: $(systemctl is-enabled omarchy-provision-owner 2>&1) / $(systemctl is-active omarchy-provision-owner), pending: $(ls /var/lib/omarchy/provisioning/ 2>&1 | tr "\n" " ")"
           ls -la /var/home/starhaven/.local/state/omarchy/done 2>&1 || true
           cat /var/home/starhaven/.local/state/omarchy/current/theme.name 2>&1 || true
+          echo "--- hardware spin"
+          echo "hardware: $(cat /usr/share/starhaven/hardware 2>&1)"
+          cat /usr/share/starhaven/hardware-software.txt 2>/dev/null
+          if [ "$(cat /usr/share/starhaven/hardware 2>/dev/null)" = tuxedo ]; then
+            modinfo tuxedo_keyboard tuxedo_io 2>&1 | grep -E '^(filename|vermagic)'
+            pacman -Q linux-headers 2>&1
+            for u in tccd tccd-sleep; do echo "$u: $(systemctl is-enabled $u 2>&1) / $(systemctl is-active $u 2>&1)"; done
+            systemctl show tccd -p NRestarts -p ExecMainStatus 2>&1 | tr '\n' ' '; echo
+            journalctl -b -u tccd --no-pager -o cat 2>&1 | tail -12
+            lsmod | grep -i -E 'tuxedo|clevo|uniwill' || echo "no TUXEDO module loaded (expected in a VM)"
+          fi
           echo "--- script errors in Starhaven's own units (must be none):"
           journalctl -b --no-pager -o cat 2>/dev/null | grep -E 'unbound variable|command not found|syntax error' | grep -iE 'starhaven|omarchy' | head -10
           echo "--- end of script errors"
@@ -260,10 +296,10 @@ jobs:
           echo "--- end"
           REPORT
           # Values the report needs inside the VM.
-          { echo "IMAGE=${IMAGE}"; echo "GITHUB_SHA=${GITHUB_SHA}"; echo "UNSIGNED_SHA=${UNSIGNED_SHA}"; cat /tmp/report.sh; } > /tmp/report-full.sh
+          { echo "IMAGE=${IMAGE}"; echo "GITHUB_SHA=${SHA_TAG}"; echo "UNSIGNED_SHA=${UNSIGNED_SHA}"; cat /tmp/report.sh; } > /tmp/report-full.sh
           # The report travels as one argument; give first-boot setup a moment first.
           b64=$(base64 -w0 /tmp/report-full.sh)
-          out=$(bcvk ephemeral run-ssh --karg starhaven.ci-ssh "${IMAGE}:${GITHUB_SHA}" -- "sleep 45; echo ${b64} | base64 -d | bash 2>&1") || {
+          out=$(bcvk ephemeral run-ssh --karg starhaven.ci-ssh "${IMAGE}:${SHA_TAG}" -- "sleep 45; echo ${b64} | base64 -d | bash 2>&1") || {
             printf '%s\n' "${out:-}"
             echo "FAIL: could not boot or reach the VM" >&2
             exit 1
@@ -293,6 +329,7 @@ jobs:
           echo "OK: booted, no failed units, no script errors, signature policy works"
 
   disk-image:
+    name: disk-image (${{ matrix.variant }})
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
@@ -300,6 +337,16 @@ jobs:
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # variant = the image tag. dx on any hardware is also "latest".
+          - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
+          - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+    env:
+      # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
+      SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
     steps:
       - name: Free up disk space
         uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
@@ -314,7 +361,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "${GITHUB_TOKEN}" | sudo podman login -u "${{ github.actor }}" --password-stdin ghcr.io
-          sudo podman pull "${IMAGE}:${GITHUB_SHA}"
+          sudo podman pull "${IMAGE}:${SHA_TAG}"
 
       - name: bootc install to-disk (UEFI, systemd-boot, composefs)
         run: |
@@ -325,7 +372,7 @@ jobs:
             -v /var/lib/containers:/var/lib/containers \
             -v /dev:/dev \
             -v "$PWD/output:/data" \
-            "${IMAGE}:${GITHUB_SHA}" \
+            "${IMAGE}:${SHA_TAG}" \
             bootc install to-disk --composefs-backend --via-loopback /data/disk.raw \
               --filesystem ext4 --wipe --bootloader systemd
 
@@ -371,7 +418,7 @@ jobs:
       - name: Upload disk image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: starhaven-qcow2-${{ github.sha }}
+          name: starhaven-${{ matrix.variant }}-qcow2-${{ github.sha }}
           path: output/starhaven.qcow2
           retention-days: 7
           compression-level: 0

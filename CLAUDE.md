@@ -36,6 +36,13 @@ Two Claude sessions work on this repo:
 8. A change to `*.md` files alone does not start a build.
 9. The VM holds GitHub and Claude logins. Do not copy tokens anywhere.
 
+## Variants
+
+`latest` / `dx` is the image for any hardware (this VM). `tuxedo-dx` adds TUXEDO's
+drivers and Control Center (`build_files/hardware/tuxedo.sh`, step `66-hardware.sh`,
+build argument `HARDWARE`). In a VM the TUXEDO part can only be checked for presence:
+the drivers load on TUXEDO hardware only.
+
 ## How to report back
 
 Put what you found in `notes/vm-report.md` on your branch: what you checked, the

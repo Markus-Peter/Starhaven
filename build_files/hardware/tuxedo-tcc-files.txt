@@ -1,0 +1,10 @@
+etc/xdg/autostart/tuxedo-control-center-tray.desktop
+usr/lib/systemd/system/tccd-sleep.service
+usr/lib/systemd/system/tccd.service
+usr/lib/udev/rules.d/99-webcam.rules
+usr/share/applications/com.tuxedocomputers.tcc.desktop
+usr/share/dbus-1/system.d/com.tuxedocomputers.tccd-dbus.conf
+usr/share/icons/hicolor/scalable/apps/tuxedo-control-center.svg
+usr/share/metainfo/com.tuxedocomputers.tcc-gui.metainfo.xml
+usr/share/polkit-1/actions/com.tuxedocomputers.tccd-service.policy
+usr/share/polkit-1/actions/com.tuxedocomputers.tomte-access.policy

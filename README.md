@@ -19,8 +19,17 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 | 4c | Signed images (cosign), background updates | done |
 | 5a | Software in the image (Steam, developer tools, virtual machines) | done |
 | 5b | One app table with editions; apps from the vendor into the home folder, Homebrew, Arch container, Podman | in progress |
-| 5c | Hardware spins: TUXEDO drivers, ROG | - |
+| 5c | Hardware spins: TUXEDO (drivers, Control Center), ROG | TUXEDO DX built, not yet tried on the laptop; ROG - |
 | 6 | Installer ISO; first-boot user setup instead of the test user | first-boot setup done |
+
+## Variants
+
+| Tag | What |
+|---|---|
+| `latest`, `dx` | DX edition for any hardware |
+| `tuxedo-dx` | DX plus TUXEDO's kernel drivers (built for the image's kernel) and the TUXEDO Control Center. Not yet tried on a TUXEDO laptop. |
+
+`ghcr.io/markus-peter/starhaven:<tag>`. Versions and checksums: `build_files/versions.env`.
 
 ## How it is built
 
@@ -79,7 +88,7 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 ## Test in a VM
 
 1. Either update an existing Starhaven VM: `sudo bootc upgrade && sudo systemctl reboot`
-   (from a text console: Ctrl+Alt+F2), or download the `starhaven-qcow2-<sha>` artifact
+   (from a text console: Ctrl+Alt+F2), or download the `starhaven-dx-qcow2-<sha>` artifact
    from the latest run (Actions → Build Starhaven → run → Artifacts), unzip it and:
    ```bash
    sudo cp path/to/starhaven.qcow2 /var/lib/libvirt/images/
