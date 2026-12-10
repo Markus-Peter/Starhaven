@@ -68,9 +68,15 @@ sudo grep -aq 'STARHAVEN-INSTALL: ok' "${work}/serial-install.log" || fail "the 
 
 echo "=== 3. first boot of the installed system (no ISO)"
 start first-boot
-guest 400 'echo agent up' || { shot first-boot-stuck; fail "the installed system did not come up"; }
-sleep 40
+# Leave the guest agent alone while the system boots: asking before it runs
+# can leave it deaf for minutes. Then ask, with pauses between the tries.
+up=no
+for try in 1 2 3 4 5; do
+    sleep 60
+    if guest 45 'echo agent up'; then up=yes; break; fi
+done
 shot 3-first-boot
+[[ ${up} == yes ]] || fail "the installed system did not answer (see the screenshot 3-first-boot)"
 report=$(guest 120 '
     echo "edition: $(cat /usr/share/starhaven/edition) hardware: $(cat /usr/share/starhaven/hardware)"
     echo "tracks: $(bootc status 2>/dev/null | grep -m1 "image: " | tr -d " ")"
