@@ -4,62 +4,38 @@ on:
   push:
     branches: [probe]
 jobs:
-  tuxedo:
+  tuxedo-step:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
-      - name: Build tuxedo-drivers for the image's kernel, unpack TCC, inside the published image
+          ref: tuxedo-spin
+      - name: Run the TUXEDO hardware step inside the published image
         run: |
           set +e
           cat > /tmp/in.sh <<'EOS'
           set -x
-          kver=$(ls /usr/lib/modules); echo "KVER ${kver}"
           mkdir -p /var/cache/pacman/pkg /var/tmp /var/log
-          bash /ctx/build_files/pacman-keys.sh; echo "KEYS exit: $?"
-          pacman -Sy --noconfirm --needed linux-headers gcc make 2>&1 | tail -25; echo "PACMAN exit: $?"
-          pacman -Q linux linux-headers gcc make
-          ls -d /usr/lib/modules/${kver}/build && ls /usr/lib/modules/${kver}/build | tr '\n' ' '
-          du -sh /usr/lib/modules/${kver}/build/ 2>&1
-          mkdir -p /tmp/w && cd /tmp/w
-          V=4.25.2
-          curl -fsSL -o td.tar.gz "https://gitlab.com/tuxedocomputers/development/packages/tuxedo-drivers/-/archive/v${V}/tuxedo-drivers-v${V}.tar.gz"; echo "GITLAB exit: $?"
-          sha256sum td.tar.gz
-          curl -fsSL -o td-gh.tar.gz "https://github.com/tuxedocomputers/tuxedo-drivers/archive/refs/tags/v${V}.tar.gz"; echo "GITHUB exit: $?"; sha256sum td-gh.tar.gz
-          tar xf td.tar.gz; cd tuxedo-drivers-v${V}
-          ls; cat Makefile | sed -n 1,60p
-          find files -type f | sort
-          for f in $(find files -type f | sort); do echo "=== $f"; sed -n 1,25p "$f"; done 2>&1 | cut -c1-220 | sed -n 1,160p
-          ls LICENSE* debian/copyright 2>&1; grep -rh "SPDX" src | sort | uniq -c | sort -rn | sed -n 1,6p
-          time make -C /usr/lib/modules/${kver}/build M="$PWD/src" modules -j"$(nproc)" > /tmp/w/build.log 2>&1; echo "BUILD exit: $?"
-          grep -n -i "error\|warning" /tmp/w/build.log | sed -n 1,40p
-          tail -8 /tmp/w/build.log
-          find src -name '*.ko' | sort
-          find src -name '*.ko' | wc -l
-          modinfo src/tuxedo_keyboard.ko 2>&1 | grep -E '^(vermagic|version|license|description|alias)' | sed -n 1,12p
-          modinfo src/tuxedo_io/tuxedo_io.ko 2>&1 | grep -E '^(vermagic|version|license)'
-          modinfo -F vermagic /usr/lib/modules/${kver}/kernel/drivers/acpi/video.ko* 2>&1
-          du -ch $(find src -name '*.ko') | tail -1
-          # in-kernel modules that tuxedo-drivers may clash with or replace
-          find /usr/lib/modules/${kver}/kernel -name 'uniwill*' -o -name 'tuxedo*' -o -name 'clevo*' | sed -n 1,10p
-          echo "===================== TCC"
-          cd /tmp/w
-          T=3.1.4
-          curl -fsSL -o tcc.rpm "https://rpm.tuxedocomputers.com/fedora/45/x86_64/base/tuxedo-control-center_${T}.rpm"; echo "TCC exit: $?"
-          sha256sum tcc.rpm; ls -l tcc.rpm
-          mkdir tcc && bsdtar -xf tcc.rpm -C tcc; echo "UNPACK exit: $?"
-          du -sh tcc tcc/*
-          find tcc/etc tcc/usr -type f -o -type l | sort
-          ls tcc/opt/tuxedo-control-center | tr '\n' ' '
-          find tcc -name '*.service' -o -name '*.desktop' -o -name '*.rules' -o -name '*.policy' -o -name '*.conf' | sort
-          for f in $(find tcc -name '*.service' -o -name '*tuxedo-control-center.desktop' -o -name '*.rules' | sort); do echo "=== $f"; cat "$f"; done 2>&1 | cut -c1-200 | sed -n 1,120p
-          find tcc -name 'tccd*' -o -name '*.node' | sed -n 1,20p
-          for b in tcc/opt/tuxedo-control-center/tuxedo-control-center $(find tcc -name tccd -type f); do echo "=== ldd $b"; ldd "$b" 2>&1 | grep -c '=>'; ldd "$b" 2>&1 | grep 'not found'; done
-          pacman -Q libxss nss gtk3 upower xorg-xrandr libayatana-appindicator libappindicator-gtk3 dkms power-profiles-daemon tuned 2>&1
-          pacman -Si xorg-xrandr libayatana-appindicator 2>&1 | grep -E '^(Name|Version|Installed Size|Repository)'
-          systemctl list-unit-files 2>/dev/null | grep -i -E 'power-profiles|tuned|tlp' 
-          ls /opt /usr/lib/opt 2>&1 | tr '\n' ' '
+          bash /ctx/build_files/pacman-keys.sh > /dev/null 2>&1; echo "KEYS exit: $?"
+          pacman -Sy 2>&1 | tail -3
+          du -sx / 2>/dev/null | cut -f1 > /tmp/size-before
+          HARDWARE=tuxedo bash /ctx/build_files/steps/66-hardware.sh; echo "STEP66 exit: $?"
+          set +x
+          echo "--- after"
+          ls -d /starhaven-tuxedo-build 2>&1
+          pacman -Q linux-headers pahole libayatana-appindicator 2>&1
+          cat /usr/share/starhaven/hardware /usr/share/starhaven/hardware-software.txt
+          kver=$(ls /usr/lib/modules)
+          ls /usr/lib/modules/${kver}/updates/tuxedo | tr '\n' ' '; echo
+          modinfo -k ${kver} tuxedo_keyboard | grep -E '^(filename|vermagic|version)'
+          modinfo -k ${kver} -n tuxedo_nb04_wmi_ab uniwill_wmi tuxedo_io
+          systemctl is-enabled tccd tccd-sleep
+          ls -l /usr/bin/tuxedo-control-center /opt/tuxedo-control-center/chrome-sandbox
+          ls /usr/lib/udev/rules.d | grep -i -E 'tuxedo|webcam'; ls -l /usr/lib/udev/hwdb.bin /etc/udev/hwdb.bin 2>&1
+          echo "size before/after (KiB): $(cat /tmp/size-before) $(du -sx / 2>/dev/null | cut -f1)"
+          timeout 20 /opt/tuxedo-control-center/resources/dist/tuxedo-control-center/data/service/tccd --version 2>&1 | sed -n 1,5p; echo "tccd --version exit: $?"
+          rm -rf /var/cache /var/tmp /var/log /var/lib 2>/dev/null; ls -A /var
+          bootc container lint --no-truncate 2>&1 | tail -25; echo "LINT exit: $?"
           EOS
-          sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp:exec,size=6g --tmpfs /etc/pacman.d/gnupg ghcr.io/markus-peter/starhaven:816d1232254dc566279dd042b76318cbace94c92 bash /in.sh
+          sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp --tmpfs /etc/pacman.d/gnupg ghcr.io/markus-peter/starhaven:816d1232254dc566279dd042b76318cbace94c92 bash /in.sh
