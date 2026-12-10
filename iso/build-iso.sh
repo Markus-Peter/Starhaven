@@ -59,7 +59,7 @@ echo "::group::boot partition and ISO"
 size=$(( ( $(sudo stat -c %s "${work}/boot/initramfs-live.img") + $(sudo stat -c %s "${work}/boot/vmlinuz") ) / 1048576 + 48 ))
 esp=${work}/efi.img
 truncate -s "${size}M" "${esp}"
-mkfs.vfat -F 32 -n STARHAVENEFI "${esp}" > /dev/null
+mkfs.vfat -F 32 -n SH_EFI "${esp}" > /dev/null
 mkdir -p "${work}/loader/entries"
 printf 'timeout 5\ndefault starhaven-install.conf\n' > "${work}/loader/loader.conf"
 cat > "${work}/loader/entries/starhaven-install.conf" <<ENTRY
