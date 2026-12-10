@@ -27,6 +27,7 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 
 | Tag | What |
 |---|---|
+| `mini` | Mini edition for any hardware: the desktop, browser, terminals, firewall, containers, codecs. Everything else installs from the menu (Claude Desktop, Claude Code, editors, Steam as Flatpak …). |
 | `latest`, `dx` | DX edition for any hardware |
 | `tuxedo-dx` | DX plus TUXEDO's kernel drivers (built for the image's kernel) and the TUXEDO Control Center. Not yet tried on a TUXEDO laptop. |
 

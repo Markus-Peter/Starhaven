@@ -7,6 +7,7 @@ name: Build Starhaven
 # Apps: apps/apps.tsv is the source; tools/apps.py generates the per-edition files.
 # Every job runs once per variant (the matrix): dx = any hardware, tags latest and dx;
 # tuxedo-dx = dx plus TUXEDO drivers and Control Center (build_files/hardware/tuxedo.sh).
+# mini = the small edition: desktop, browser, containers; everything else from the menu.
 
 on:
   push:
@@ -37,6 +38,7 @@ jobs:
           # variant = the image tag. dx on any hardware is also "latest".
           - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
           - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+          - { variant: mini, edition: mini, hardware: all, tags: "mini" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
@@ -160,6 +162,7 @@ jobs:
           # variant = the image tag. dx on any hardware is also "latest".
           - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
           - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+          - { variant: mini, edition: mini, hardware: all, tags: "mini" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
@@ -354,6 +357,7 @@ jobs:
           # variant = the image tag. dx on any hardware is also "latest".
           - { variant: dx, edition: dx, hardware: all, tags: "latest dx" }
           - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx" }
+          - { variant: mini, edition: mini, hardware: all, tags: "mini" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
