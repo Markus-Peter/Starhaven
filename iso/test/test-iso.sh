@@ -84,6 +84,9 @@ report=$(guest 120 '
     echo "first-boot setup: $(systemctl is-active omarchy-provision-owner)"
     echo "users: $(awk -F: "\$3>=1000 && \$3<60000" /etc/passwd | wc -l)"
     echo "live marker: $(ls /usr/share/starhaven/live 2>/dev/null | wc -l)"
+    echo "channel: $(starhaven-channel current 2>/dev/null)"
+    echo "version: $(. /usr/lib/os-release; echo "${VERSION_ID:-} / ${ID:-} / ${ID_LIKE:-}")"
+    bootctl list --no-pager 2>/dev/null | grep -E "title:|version:|sort-key:" | cut -c1-110
     lsblk -o NAME,SIZE,FSTYPE | sed -n 1,8p')
 printf '%s\n' "${report}"
 guest 30 'systemctl poweroff' > /dev/null 2>&1
@@ -95,4 +98,9 @@ grep -qx "failed units: 0" <<< "${report}" || fail "failed units on the first bo
 grep -qx "first-boot setup: activating" <<< "${report}" || fail "the first-boot setup is not waiting on the screen"
 grep -qx "users: 0" <<< "${report}" || fail "the installed system already has a user"
 grep -qx "live marker: 0" <<< "${report}" || fail "the installed system contains the live system's files"
+# An ISO for a channel (tag <variant>-dev, -testing, -stable): the system must say so itself.
+case ${TARGET##*-} in
+    dev|testing|stable)
+        grep -qx "channel: ${TARGET##*-}" <<< "${report}" || fail "the installed system does not report the channel ${TARGET##*-}" ;;
+esac
 echo "ISO-TEST: ok"

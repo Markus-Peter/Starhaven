@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Identity and placeholder branding. Runs after Omarchy, whose settings package
-# replaces /etc/os-release with its own. NAME and ID stay Arch's so tools keep working.
+# replaces /etc/os-release with its own.
 # Marks: build_files/branding (made by tools/branding.py).
 set -xeuo pipefail
 
@@ -10,11 +10,36 @@ brand=/ctx/build_files/branding
 O=/usr/share/omarchy
 
 # --- os-release
-sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Starhaven (prototype, based on Arch Linux and Omarchy)"/' /usr/lib/os-release
+# Its own system (ID=starhaven) that is Arch underneath (ID_LIKE=arch). Nothing in
+# Omarchy or in this image tests for ID=arch (checked 2026-12-11). The version is
+# the build date; the milestone word stays until 1.0. bootc titles the boot
+# entries with PRETTY_NAME and VERSION_ID, so the two entries show their dates.
+grep -q '^ID=arch$' /usr/lib/os-release       # what we start from; a surprise here gets looked at
+cat > /usr/lib/os-release <<OSRELEASE
+NAME="Starhaven"
+PRETTY_NAME="Starhaven ${IMAGE_VERSION}${STARHAVEN_MILESTONE:+ ${STARHAVEN_MILESTONE}}"
+ID=starhaven
+ID_LIKE=arch
+VERSION="${IMAGE_VERSION}${STARHAVEN_MILESTONE:+ ${STARHAVEN_MILESTONE}} (Omarchy ${OMARCHY_VERSION%-*})"
+VERSION_ID="${IMAGE_VERSION}"
+IMAGE_ID=starhaven
+IMAGE_VERSION="${IMAGE_VERSION}"
+VARIANT_ID=${VARIANT}
+ANSI_COLOR="38;2;122;162;247"
+HOME_URL="https://github.com/Markus-Peter/Starhaven"
+DOCUMENTATION_URL="https://github.com/Markus-Peter/Starhaven#readme"
+BUG_REPORT_URL="https://github.com/Markus-Peter/Starhaven/issues"
+OSRELEASE
 rm -f /etc/os-release
 ln -s ../usr/lib/os-release /etc/os-release
-grep -q '^PRETTY_NAME="Starhaven' /etc/os-release
-grep -q '^ID=arch' /etc/os-release
+(
+    . /etc/os-release
+    test "${ID}" = starhaven
+    test "${ID_LIKE}" = arch
+    test "${VERSION_ID}" = "${IMAGE_VERSION}"
+    [[ ${PRETTY_NAME} == Starhaven\ * ]]
+    [[ ${VERSION} == *"(Omarchy "* ]]
+)
 
 # --- Wordmark on the login screen and startup cover (same 81x19 pixel grid)
 python3 - "${O}/default/splash/ui/Logo.qml" "${brand}/wordmark.path" <<'PY'

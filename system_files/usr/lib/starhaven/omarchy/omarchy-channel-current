@@ -1,0 +1,5 @@
+#!/bin/bash
+# omarchy:summary=Print the Starhaven release channel this system follows
+# Starhaven replacement (/usr/lib/starhaven/omarchy): the menu ticks the entry
+# whose name this prints.
+exec starhaven-channel current

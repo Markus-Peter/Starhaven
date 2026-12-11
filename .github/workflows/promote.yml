@@ -1,0 +1,147 @@
+# Move a tested build to a release channel.
+#
+#   dev      moved automatically by every build that passed its tests (build.yml)
+#   testing  a dev build picked for testing on real hardware      <- this workflow
+#   stable   a testing build after about a week without problems  <- this workflow
+#
+# Promotion is retagging by digest (tools/promote.sh): nothing is rebuilt, the
+# signature stays valid, machines that already have the build download nothing.
+# With "iso" an installer ISO for that channel is built from the promoted build,
+# test-installed in a VM and offered as an artifact.
+name: Promote a build to a channel
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: Which image
+        type: choice
+        options: [mini, dx, tuxedo-dx]
+        default: mini
+      from:
+        description: "The build: a channel (dev, testing), a build date (20261211) or a digest (sha256:...)"
+        default: dev
+      to:
+        description: Channel it goes to
+        type: choice
+        options: [testing, stable]
+        default: testing
+      dry_run:
+        description: Only check and show what would happen
+        type: boolean
+        default: false
+      iso:
+        description: Also build and test an installer ISO for this channel
+        type: boolean
+        default: true
+
+concurrency:
+  group: promote-${{ inputs.variant }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/markus-peter/starhaven
+
+jobs:
+  promote:
+    name: ${{ inputs.variant }} ${{ inputs.from }} -> ${{ inputs.to }}${{ inputs.dry_run && ' (dry run)' || '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.promote.outputs.digest }}
+      version: ${{ steps.promote.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1 (cosign v2.6.1)
+
+      - name: Promote
+        id: promote
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VARIANT: ${{ inputs.variant }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          set -euo pipefail
+          echo "${GITHUB_TOKEN}" | skopeo login -u "${{ github.actor }}" --password-stdin ghcr.io
+          bash tools/promote.sh "${VARIANT}" "${FROM}" "${TO}" ${{ inputs.dry_run && '--dry-run' || '' }} | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  # The installer for this channel: installs exactly the promoted build and then
+  # follows the channel. Same script and same test as in build.yml.
+  iso:
+    name: iso (${{ inputs.variant }}, ${{ inputs.to }})
+    needs: promote
+    if: inputs.iso && !inputs.dry_run
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VARIANT: ${{ inputs.variant }}
+      TO: ${{ inputs.to }}
+      DIGEST: ${{ needs.promote.outputs.digest }}
+      VERSION: ${{ needs.promote.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
+        with:
+          skip-if-available: "50"
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo > /dev/null
+          ls -l /dev/kvm
+
+      - name: Build the ISO
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "${GITHUB_TOKEN}" | sudo podman login -u "${{ github.actor }}" --password-stdin ghcr.io
+          echo "${GITHUB_TOKEN}" | sudo skopeo login -u "${{ github.actor }}" --password-stdin ghcr.io
+          case "${VARIANT}" in
+            mini) title="Starhaven Mini" ;;
+            dx) title="Starhaven DX" ;;
+            tuxedo-dx) title="Starhaven TUXEDO DX" ;;
+          esac
+          mkdir -p output
+          bash iso/build-iso.sh "${IMAGE}@${DIGEST}" "${IMAGE}:${VARIANT}-${TO}" \
+            "${title} ${VERSION} (${TO})" "$PWD/output/starhaven-${VARIANT}-${TO}.iso"
+          sudo rm -rf iso-work
+          ls -lh output
+
+      - name: Install from the ISO in a VM and boot the result
+        run: |
+          set -o pipefail
+          bash iso/test/test-iso.sh "output/starhaven-${VARIANT}-${TO}.iso" "${IMAGE}:${VARIANT}-${TO}" shots | tee /tmp/iso-test.txt
+          grep -q '^ISO-TEST: ok$' /tmp/iso-test.txt
+
+      - name: Upload the ISO
+        id: iso_upload
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          # Not zipped: the download is the file starhaven-<variant>-<channel>.iso itself.
+          path: output/starhaven-${{ inputs.variant }}-${{ inputs.to }}.iso
+          archive: false
+          retention-days: 90
+
+      - name: Upload the ISO (zipped fallback)
+        if: steps.iso_upload.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: starhaven-${{ inputs.variant }}-${{ inputs.to }}-iso
+          path: output/starhaven-${{ inputs.variant }}-${{ inputs.to }}.iso
+          retention-days: 90
+          compression-level: 0
