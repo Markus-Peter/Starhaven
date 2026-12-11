@@ -74,10 +74,11 @@ jobs:
               if sudo python3 -c "
           import sys; from PIL import Image
           im=Image.open('${work}/f.png').convert('L'); px=im.get_flattened_data() if hasattr(im,'get_flattened_data') else im.getdata()
-          bright=sum(1 for p in px if p>200); sys.exit(0 if bright>3000 else 1)"; then
+          px=list(px); black=sum(1 for p in px if p<8); text=sum(1 for p in px if p>120)
+          sys.exit(0 if black>0.8*len(px) and text>2000 else 1)"; then
                 n=$((n+1)); sudo cat "${work}/f.png" > "shots/$1-$n.png"
-                [ $n -ge 2 ] && break
-                sleep 2
+                [ $n -ge 4 ] && break
+                sleep 1
               fi
               sleep 0.5
             done
