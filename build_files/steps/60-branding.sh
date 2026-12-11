@@ -14,10 +14,20 @@ O=/usr/share/omarchy
 # Omarchy or in this image tests for ID=arch (checked 2026-12-11). The version is
 # the build date; the milestone word stays until 1.0. bootc titles the boot
 # entries with PRETTY_NAME and VERSION_ID, so the two entries show their dates.
+# The boot menu shows PRETTY_NAME; if two entries have the same title it adds
+# VERSION_ID in brackets (without a version: the image hash). Edition and date in
+# the title keep the entries apart without either.
 grep -q '^ID=arch$' /usr/lib/os-release       # what we start from; a surprise here gets looked at
+case ${VARIANT} in
+    mini) variant_name="Mini" ;;
+    dx) variant_name="DX" ;;
+    tuxedo-dx) variant_name="TUXEDO DX" ;;
+    *) echo "no display name for variant ${VARIANT}" >&2; exit 1 ;;
+esac
 cat > /usr/lib/os-release <<OSRELEASE
 NAME="Starhaven"
-PRETTY_NAME="Starhaven ${IMAGE_VERSION}${STARHAVEN_MILESTONE:+ ${STARHAVEN_MILESTONE}}"
+PRETTY_NAME="Starhaven ${variant_name} ${IMAGE_VERSION}${STARHAVEN_MILESTONE:+ ${STARHAVEN_MILESTONE}}"
+VARIANT="${variant_name}"
 ID=starhaven
 ID_LIKE=arch
 VERSION="${IMAGE_VERSION}${STARHAVEN_MILESTONE:+ ${STARHAVEN_MILESTONE}} (Omarchy ${OMARCHY_VERSION%-*})"
@@ -37,7 +47,7 @@ ln -s ../usr/lib/os-release /etc/os-release
     test "${ID}" = starhaven
     test "${ID_LIKE}" = arch
     test "${VERSION_ID}" = "${IMAGE_VERSION}"
-    [[ ${PRETTY_NAME} == Starhaven\ * ]]
+    [[ ${PRETTY_NAME} == "Starhaven ${variant_name} ${IMAGE_VERSION}"* ]]
     [[ ${VERSION} == *"(Omarchy "* ]]
 )
 
