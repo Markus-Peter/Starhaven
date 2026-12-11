@@ -4,15 +4,15 @@ on:
   push:
     branches: [probe]
 jobs:
-  iso:
+  iso-as-disk:
     runs-on: ubuntu-26.04
-    timeout-minutes: 75
+    timeout-minutes: 45
     env:
       IMAGE: ghcr.io/markus-peter/starhaven
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: iso-installer
+          ref: main
       - name: Free up disk space
         uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
         with:
@@ -20,21 +20,46 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo > /dev/null
-          ls -l /dev/kvm
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo gdisk > /dev/null
       - name: Build the ISO
         run: |
           set -euo pipefail
           mkdir -p output
           bash iso/build-iso.sh "${IMAGE}:mini" "${IMAGE}:mini" "Starhaven Mini" "$PWD/output/starhaven-mini.iso"
           sudo rm -rf iso-work
-          ls -lh output
-      - name: Install from the ISO in a VM and boot the result
+      - name: The ISO's partition tables
         run: |
-          set -o pipefail
-          bash iso/test/test-iso.sh "output/starhaven-mini.iso" "${IMAGE}:mini" shots | tee /tmp/iso-test.txt
-          grep -q '^ISO-TEST: ok$' /tmp/iso-test.txt
-      - name: Screenshots (base64, for reading the screens from the log)
+          set +e
+          iso=output/starhaven-mini.iso
+          ls -l $iso
+          sudo fdisk -l $iso 2>&1 | sed -n 1,20p
+          sudo sgdisk -p $iso 2>&1 | sed -n 1,25p
+          sudo sgdisk -v $iso 2>&1 | sed -n 1,15p
+          xorriso -indev $iso -report_el_torito plain -report_system_area plain 2>&1 | sed -n 1,45p
+      - name: Boot it as a hard disk and as a USB stick (screenshots)
+        run: |
+          set +e
+          mkdir -p shots
+          iso=$PWD/output/starhaven-mini.iso
+          run() { # run <name> <qemu arguments for the medium>
+            name=$1; shift
+            cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
+            sudo qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 6144 -smp 4 \
+              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+              -drive if=pflash,format=raw,file=/tmp/vars.fd \
+              -qmp unix:/tmp/qmp.sock,server=on,wait=off \
+              -device virtio-vga -display none -serial "file:/tmp/serial-${name}.log" -pidfile /tmp/qemu.pid -daemonize "$@"
+            sleep 1; sudo chmod 666 /tmp/qmp.sock
+            sleep 25;  python3 iso/test/qmp.py /tmp/qmp.sock shot "/tmp/${name}-25s.png" > /dev/null 2>&1
+            sleep 75;  python3 iso/test/qmp.py /tmp/qmp.sock shot "/tmp/${name}-100s.png" > /dev/null 2>&1
+            sudo cp /tmp/${name}-*.png shots/; sudo chmod a+r shots/*
+            echo "--- ${name}: firmware messages"; sudo cat "/tmp/serial-${name}.log" | tr -d '\r' | grep -a "BdsDxe" | cut -c1-200
+            sudo kill "$(sudo cat /tmp/qemu.pid)"; sleep 3; sudo rm -f /tmp/qmp.sock
+          }
+          run virtio-disk -drive "file=${iso},format=raw,if=virtio,readonly=on"
+          run usb-stick   -drive "file=${iso},format=raw,if=none,id=stick,readonly=on" -device qemu-xhci -device usb-storage,drive=stick
+          run sata-disk   -drive "file=${iso},format=raw,if=none,id=sd,readonly=on" -device ahci,id=ahci1 -device ide-hd,drive=sd,bus=ahci1.0
+      - name: Screenshots (base64)
         if: always()
         run: |
           for f in shots/*.png; do
