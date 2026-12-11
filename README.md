@@ -90,8 +90,8 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 ## Install from the ISO
 
 Every build makes an installer ISO per variant and installs it once in a VM before it
-is offered: Actions → Build Starhaven → run → Artifacts → `starhaven-<variant>-iso-<sha>`
-(about 6 GB; unzip it).
+is offered: Actions → Build Starhaven → run → Artifacts → `starhaven-<variant>.iso`
+(about 6 GB, the ISO file itself, nothing to unpack).
 
 - **UEFI only, Secure Boot off.** Nothing on the ISO is signed yet.
 - Boot it from a USB stick (`sudo dd if=starhaven-mini.iso of=/dev/sdX bs=4M status=progress`)
@@ -108,7 +108,7 @@ and runs `bootc install to-disk` from the image stored on the ISO). Test: `iso/t
 ## Test in a VM
 
 1. Either update an existing Starhaven VM: `sudo bootc upgrade && sudo systemctl reboot`
-   (from a text console: Ctrl+Alt+F2), or download the `starhaven-dx-qcow2-<sha>` artifact
+   (from a text console: Ctrl+Alt+F2), or download the `starhaven-<variant>-qcow2` artifact
    from the latest run (Actions → Build Starhaven → run → Artifacts), unzip it and:
    ```bash
    sudo cp path/to/starhaven.qcow2 /var/lib/libvirt/images/

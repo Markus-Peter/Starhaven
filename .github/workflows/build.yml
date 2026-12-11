@@ -2,9 +2,9 @@ name: Build Starhaven
 
 # build      : podman build, rechunk, push to GHCR on main, sign with cosign
 # boot-test  : boot the pushed image in an ephemeral VM (bcvk), fail on failed systemd units
-# disk-image : bootc install to-disk -> compressed qcow2 as a workflow artifact (7 days)
+# disk-image : bootc install to-disk -> compressed qcow2 as a workflow artifact (7 days), the plain .iso file
 # iso        : installer ISO (iso/build-iso.sh), test-installed in a VM (iso/test/test-iso.sh),
-#              as a workflow artifact (7 days)
+#              as a workflow artifact (7 days), the plain .iso file
 # boot-test, disk-image and iso all follow build and do not wait for each other.
 # Apps: apps/apps.tsv is the source; tools/apps.py generates the per-edition files.
 # Every job runs once per variant (the matrix): dx = any hardware, tags latest and dx;
@@ -451,7 +451,7 @@ jobs:
       - name: Upload disk image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: starhaven-${{ matrix.variant }}-qcow2-${{ github.sha }}
+          name: starhaven-${{ matrix.variant }}-qcow2
           path: output/starhaven.qcow2
           retention-days: 7
           compression-level: 0
@@ -528,7 +528,7 @@ jobs:
       - name: Upload the ISO
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: starhaven-${{ matrix.variant }}-iso-${{ github.sha }}
+          # Not zipped: the download is the file starhaven-<variant>.iso itself.
           path: output/starhaven-${{ matrix.variant }}.iso
+          archive: false
           retention-days: 7
-          compression-level: 0
