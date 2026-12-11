@@ -8,7 +8,7 @@ name: Build Starhaven
 # dev        : after all of them passed, the tag <variant>-dev moves to this build
 # boot-test, disk-image and iso all follow build and do not wait for each other.
 #
-# Tags: a build pushes <variant>-<date> and its commit tag, nothing else. Channels
+# Tags: a build pushes <variant>-<version> (mini-26.12.11) and its commit tag, nothing else. Channels
 # (<variant>-dev, -testing, -stable) are moved by the job dev and by promote.yml.
 # Apps: apps/apps.tsv is the source; tools/apps.py generates the per-edition files.
 # Every job runs once per variant (the matrix): dx = any hardware, tags latest and dx;
@@ -74,7 +74,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the first part of the image tags (mini-dev, mini-20261211 ...).
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
           # Only mini is built for now. dx and tuxedo-dx are switched off to save build
           # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
           - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
@@ -118,25 +118,25 @@ jobs:
           fi
           echo "signing key matches starhaven.pub"
 
-      # The version is the build date: 2026.12.11, then 2026.12.11.1, .2 for further
-      # builds that day (counted over all variants, so one commit's variants agree).
+      # The version is the build date YY.MM.DD: 26.12.11, then 26.12.11.1, .2 for
+      # further builds that day (counted over all variants, so one commit's variants agree).
       - name: Version of this build
         run: |
           set -euo pipefail
-          date=$(date -u +%Y%m%d)
+          date=$(date -u +%y.%m.%d)
+          date_re=${date//./\\.}
           command -v skopeo jq > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq skopeo jq > /dev/null; }
           skopeo list-tags "docker://${IMAGE}" | jq -r '.Tags[]' > /tmp/tags.txt
-          # tags of today: <variant>-20261211 or <variant>-20261211.N
-          grep -E -- "-${date}(\.[0-9]+)?$" /tmp/tags.txt > /tmp/today.txt || true
+          # tags of today: <variant>-26.12.11 or <variant>-26.12.11.N
+          grep -E -- "-${date_re}(\.[0-9]+)?$" /tmp/tags.txt > /tmp/today.txt || true
           if [ -s /tmp/today.txt ]; then
-            last=$(sed -E "s/^.*-${date}\.?//; s/^$/0/" /tmp/today.txt | sort -n | tail -n 1)
+            last=$(sed -E "s/^.*-${date_re}\.?//; s/^$/0/" /tmp/today.txt | sort -n | tail -n 1)
             suffix=".$(( last + 1 ))"
           else
             suffix=""
           fi
-          echo "DATE_TAG=${date}${suffix}" >> "${GITHUB_ENV}"
-          echo "IMAGE_VERSION=${date:0:4}.${date:4:2}.${date:6:2}${suffix}" >> "${GITHUB_ENV}"
-          echo "version ${date:0:4}.${date:4:2}.${date:6:2}${suffix}, tag ${{ matrix.variant }}-${date}${suffix}"
+          echo "IMAGE_VERSION=${date}${suffix}" >> "${GITHUB_ENV}"
+          echo "version ${date}${suffix}, tag ${{ matrix.variant }}-${date}${suffix}"
 
       - name: Build image
         run: |
@@ -203,7 +203,7 @@ jobs:
           # Only the permanent tags of this build: its date and its commit. The channel
           # tags move elsewhere: <variant>-dev in the job "dev" once every test has
           # passed, testing and stable only by the Promote workflow.
-          for tag in "${{ matrix.variant }}-${DATE_TAG}" "${SHA_TAG}"; do
+          for tag in "${{ matrix.variant }}-${IMAGE_VERSION}" "${SHA_TAG}"; do
             case "${tag}" in
               latest|mini|dx|tuxedo-dx|*-dev|*-testing|*-stable)
                 echo "FAIL: a build must not push the tag ${tag}" >&2; exit 1 ;;
@@ -253,7 +253,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the first part of the image tags (mini-dev, mini-20261211 ...).
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
           # Only mini is built for now. dx and tuxedo-dx are switched off to save build
           # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
           - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
@@ -450,7 +450,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the first part of the image tags (mini-dev, mini-20261211 ...).
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
           # Only mini is built for now. dx and tuxedo-dx are switched off to save build
           # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
           - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
@@ -551,7 +551,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the first part of the image tags (mini-dev, mini-20261211 ...).
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
           # Only mini is built for now. dx and tuxedo-dx are switched off to save build
           # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
           - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
@@ -644,7 +644,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the first part of the image tags (mini-dev, mini-20261211 ...).
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
           # Only mini is built for now. dx and tuxedo-dx are switched off to save build
           # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
           - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }

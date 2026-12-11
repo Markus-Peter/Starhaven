@@ -6,14 +6,14 @@
 #   promote.sh <variant> <from> <to> [--dry-run]
 #
 #   variant  mini | dx | tuxedo-dx
-#   from     a channel (dev, testing), a build date (20261211, 20261211.1),
+#   from     a channel (dev, testing), a version (26.12.11, 26.12.11.1),
 #            a digest (sha256:...) or any full tag of the image
 #   to       dev | testing | stable
 #
 # Rules:
 #   - the build must be signed with Starhaven's key and be of this variant;
 #   - stable only takes a build that is, or once was, in testing;
-#   - testing and stable also get a permanent tag (<variant>-testing-<date>),
+#   - testing and stable also get a permanent tag (<variant>-testing-26.12.11),
 #     which is how "once was in testing" is known later;
 #   - with stable the old plain tags follow (<variant>, and latest for dx), so
 #     systems installed before the channels existed keep getting updates.
@@ -50,7 +50,7 @@ if [[ ${from} == sha256:* ]]; then
 else
     case ${from} in
         dev|testing|stable) tag=${variant}-${from} ;;
-        [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]|[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9]*) tag=${variant}-${from} ;;
+        [0-9][0-9].[0-9][0-9].[0-9][0-9]|[0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9]*) tag=${variant}-${from} ;;
         *) tag=${from} ;;
     esac
     digest=$(digest_of "${tag}")
@@ -77,9 +77,10 @@ elif [[ ${got_edition} != "${edition}" || ${got_hardware} != "${hardware}" ]]; t
 else
     say "variant: ${variant}, version ${version}"
 fi
-# 2026.12.11.1 -> 20261211.1 ; a build without a version gets the start of its digest
-if [[ ${version} =~ ^([0-9]{4})\.([0-9]{2})\.([0-9]{2})(\.[0-9]+)?$ ]]; then
-    date_tag=${BASH_REMATCH[1]}${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}
+# The version is the permanent tag's last part; a build without one (older than
+# the versions) gets the start of its digest instead.
+if [[ ${version} =~ ^[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]]; then
+    date_tag=${version}
 else
     date_tag=${digest#sha256:}
     date_tag=${date_tag:0:12}

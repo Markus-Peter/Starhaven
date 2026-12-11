@@ -42,15 +42,16 @@ Each variant has three channels. A machine follows one of them; `starhaven-chann
 | `<variant>-testing` | a dev build picked by hand | testing on real hardware |
 | `<variant>-stable` | a testing build after about a week without problems | everyone else |
 
-- **Versions are build dates:** `2026.12.11`, then `2026.12.11.1` for a second build that
-  day. `VERSION` in `/etc/os-release` reads `2026.12.11 alpha (Omarchy 4.6.0)`; the
-  milestone word (`build_files/versions.env`) stays until 1.0.
-- **Permanent tags of every build:** `<variant>-20261211` and the commit
+- **Versions are build dates (YY.MM.DD):** `26.12.11`, then `26.12.11.1` for a second
+  build that day. The system calls itself `Starhaven Mini 26.12.11 alpha - Om 4.6.0`
+  (boot menu, `/etc/os-release`): date, milestone word (`build_files/versions.env`,
+  until 1.0) and the Omarchy version the image was built with.
+- **Permanent tags of every build:** `<variant>-26.12.11` and the commit
   (`<sha>-<variant>`; for dx just `<sha>`).
 - **Promotion is retagging, not rebuilding:** Actions → "Promote a build to a channel"
   (`.github/workflows/promote.yml`, `tools/promote.sh`). The build keeps its digest and
   its signature. stable only takes a build that was in testing. testing and stable
-  also leave a permanent tag (`mini-testing-20261211`).
+  also leave a permanent tag (`mini-testing-26.12.11`).
 - **Old tags** (`mini`, `dx`, `tuxedo-dx`, `latest`) are no longer moved by builds.
   From the first promotion to stable they follow `<variant>-stable` (`latest` follows dx).
 - **Daily run (03:53 UTC):** builds only if `main` has a commit that was never built,

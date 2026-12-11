@@ -15,11 +15,11 @@ if [[ ${HARDWARE} == all ]]; then
 else
     export VARIANT=${HARDWARE}-${EDITION}
 fi
-# Date version (CI passes it, with .1, .2 for further builds of a day).
+# Date version YY.MM.DD (CI passes it, with .1, .2 for further builds of a day).
 IMAGE_VERSION=${IMAGE_VERSION:-}
-export IMAGE_VERSION=${IMAGE_VERSION:-$(date -u +%Y.%m.%d)}
-if [[ ! ${IMAGE_VERSION} =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]]; then
-    echo "IMAGE_VERSION '${IMAGE_VERSION}' is not a date version like 2026.12.11 or 2026.12.11.1" >&2
+export IMAGE_VERSION=${IMAGE_VERSION:-$(date -u +%y.%m.%d)}
+if [[ ! ${IMAGE_VERSION} =~ ^[0-9]{2}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]]; then
+    echo "IMAGE_VERSION '${IMAGE_VERSION}' is not a date version like 26.12.11 or 26.12.11.1" >&2
     exit 1
 fi
 echo "Starhaven ${IMAGE_VERSION}: edition ${EDITION}, hardware ${HARDWARE}, variant ${VARIANT}"

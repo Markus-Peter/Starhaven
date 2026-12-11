@@ -19,7 +19,7 @@ on:
         options: [mini, dx, tuxedo-dx]
         default: mini
       from:
-        description: "The build: a channel (dev, testing), a build date (20261211) or a digest (sha256:...)"
+        description: "The build: a channel (dev, testing), a version (26.12.11) or a digest (sha256:...)"
         default: dev
       to:
         description: Channel it goes to
