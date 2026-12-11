@@ -526,9 +526,21 @@ jobs:
           done
 
       - name: Upload the ISO
+        id: iso_upload
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           # Not zipped: the download is the file starhaven-<variant>.iso itself.
           path: output/starhaven-${{ matrix.variant }}.iso
           archive: false
           retention-days: 7
+
+      # Only if the plain upload did not work: the old way, zipped, under a short name.
+      - name: Upload the ISO (zipped fallback)
+        if: steps.iso_upload.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: starhaven-${{ matrix.variant }}-iso
+          path: output/starhaven-${{ matrix.variant }}.iso
+          retention-days: 7
+          compression-level: 0
