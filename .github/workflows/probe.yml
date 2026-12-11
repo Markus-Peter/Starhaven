@@ -12,7 +12,7 @@ jobs:
         with:
           ref: release-channels
       - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
-      - name: tools/promote.sh, dry runs only (no login: it could not write if it tried)
+      - name: "tools/promote.sh, dry runs only (no login, so it could not write if it tried)"
         run: |
           set +e
           command -v skopeo jq
