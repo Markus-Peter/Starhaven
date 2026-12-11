@@ -23,15 +23,41 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 | 5d | More GPU memory for local AI on integrated AMD GPUs, DX and up (`starhaven-gpu-memory`, [doc](system_files/usr/share/doc/starhaven/gpu-memory.md)) | built, not yet tried on the laptop |
 | 6 | Installer ISO; first-boot user setup instead of the test user | first-boot setup done |
 
-## Variants
+## Variants and release channels
 
-| Tag | What |
+Three variants of the image, all in `ghcr.io/markus-peter/starhaven`:
+
+| Variant | What |
 |---|---|
 | `mini` | Mini edition for any hardware: the desktop, browser, terminals, firewall, containers, codecs. Everything else installs from the menu (Claude Desktop, Claude Code, editors, Steam as Flatpak …). |
-| `latest`, `dx` | DX edition for any hardware |
+| `dx` | DX edition for any hardware |
 | `tuxedo-dx` | DX plus TUXEDO's kernel drivers (built for the image's kernel) and the TUXEDO Control Center. Not yet tried on a TUXEDO laptop. |
 
-`ghcr.io/markus-peter/starhaven:<tag>`. Versions and checksums: `build_files/versions.env`.
+Each variant has three channels. A machine follows one of them; `starhaven-channel`
+(or Update > Channel in the menu) shows and changes it.
+
+| Tag | Gets | For |
+|---|---|---|
+| `<variant>-dev` | every build that passed the automatic tests (boot test, disk image, installer ISO) | quick tests |
+| `<variant>-testing` | a dev build picked by hand | testing on real hardware |
+| `<variant>-stable` | a testing build after about a week without problems | everyone else |
+
+- **Versions are build dates (YY.MM.DD):** `26.12.11`, then `26.12.11.1` for a second
+  build that day. The system calls itself `Starhaven Mini 26.12.11 alpha - Om 4.6.0`
+  (boot menu, `/etc/os-release`): date, milestone word (`build_files/versions.env`,
+  until 1.0) and the Omarchy version the image was built with.
+- **Permanent tags of every build:** `<variant>-26.12.11` and the commit
+  (`<sha>-<variant>`; for dx just `<sha>`).
+- **Promotion is retagging, not rebuilding:** Actions → "Promote a build to a channel"
+  (`.github/workflows/promote.yml`, `tools/promote.sh`). The build keeps its digest and
+  its signature. stable only takes a build that was in testing. testing and stable
+  also leave a permanent tag (`mini-testing-26.12.11`).
+- **Old tags** (`mini`, `dx`, `tuxedo-dx`, `latest`) are no longer moved by builds.
+  From the first promotion to stable they follow `<variant>-stable` (`latest` follows dx).
+- **Daily run (03:53 UTC):** builds only if `main` has a commit that was never built,
+  e.g. one pushed with `[skip ci]`.
+
+Pinned inputs and checksums: `build_files/versions.env`.
 
 ## How it is built
 
@@ -90,16 +116,18 @@ Sibling of the Fedora Atomic KDE image Gladsheim.
 ## Install from the ISO
 
 Every build makes an installer ISO per variant and installs it once in a VM before it
-is offered: Actions → Build Starhaven → run → Artifacts → `starhaven-<variant>.iso`
-(about 6 GB, the ISO file itself, nothing to unpack).
+is offered: Actions → Build Starhaven → run → Artifacts → `starhaven-<variant>-dev.iso`
+(about 6 GB, the ISO file itself, nothing to unpack). That ISO installs the build it
+came from and then follows the dev channel. ISOs that follow testing or stable come
+from the Promote workflow (`starhaven-<variant>-stable.iso`, kept 90 days).
 
 - **UEFI only, Secure Boot off.** Nothing on the ISO is signed yet.
-- Boot it from a USB stick (`sudo dd if=starhaven-mini.iso of=/dev/sdX bs=4M status=progress`)
+- Boot it from a USB stick (`sudo dd if=starhaven-mini-dev.iso of=/dev/sdX bs=4M status=progress`)
   or as a VM's CD (`just vm-iso`).
 - The installer asks for the disk and deletes it completely: no dual boot, no disk
   encryption yet. It needs no network; the system image is on the ISO.
 - After the restart the first-boot setup asks for language, keyboard and your account.
-- The installed system updates itself from `ghcr.io/markus-peter/starhaven:<variant>`.
+- The installed system updates itself from the ISO's channel, `ghcr.io/markus-peter/starhaven:<variant>-<channel>`.
 
 How it is made: `iso/build-iso.sh` (the live system is the image itself plus
 `iso/Containerfile.live`; the installer is `iso/live/usr/lib/starhaven/installer/starhaven-install`

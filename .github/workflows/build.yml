@@ -2,10 +2,14 @@ name: Build Starhaven
 
 # build      : podman build, rechunk, push to GHCR on main, sign with cosign
 # boot-test  : boot the pushed image in an ephemeral VM (bcvk), fail on failed systemd units
-# disk-image : bootc install to-disk -> compressed qcow2 as a workflow artifact (7 days), the plain .iso file
+# disk-image : bootc install to-disk -> compressed qcow2 as a workflow artifact (7 days)
 # iso        : installer ISO (iso/build-iso.sh), test-installed in a VM (iso/test/test-iso.sh),
 #              as a workflow artifact (7 days), the plain .iso file
+# dev        : after all of them passed, the tag <variant>-dev moves to this build
 # boot-test, disk-image and iso all follow build and do not wait for each other.
+#
+# Tags: a build pushes <variant>-<version> (mini-26.12.11) and its commit tag, nothing else. Channels
+# (<variant>-dev, -testing, -stable) are moved by the job dev and by promote.yml.
 # Apps: apps/apps.tsv is the source; tools/apps.py generates the per-edition files.
 # Every job runs once per variant (the matrix): dx = any hardware, tags latest and dx;
 # tuxedo-dx = dx plus TUXEDO drivers and Control Center (build_files/hardware/tuxedo.sh).
@@ -17,6 +21,11 @@ on:
     paths-ignore: ["**.md"]
   pull_request:
   workflow_dispatch:
+  # Daily: builds only if main has a commit that was never built (one pushed with
+  # [skip ci]). The package set is frozen, so rebuilding an unchanged commit every
+  # night would produce the same system again.
+  schedule:
+    - cron: "53 3 * * *"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,8 +35,36 @@ env:
   IMAGE: ghcr.io/markus-peter/starhaven
 
 jobs:
+  # Is there anything to build? Always, except on the daily run when this commit
+  # has been built already (its commit tag is in the registry).
+  plan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - name: Anything new to build?
+        id: plan
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != schedule ]; then
+            echo "build=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          command -v skopeo jq > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq skopeo jq > /dev/null; }
+          skopeo list-tags "docker://${IMAGE}" | jq -r '.Tags[]' > /tmp/tags.txt
+          if grep -q "^${GITHUB_SHA}" /tmp/tags.txt; then
+            echo "commit ${GITHUB_SHA} is built already: nothing to do tonight"
+            echo "build=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "commit ${GITHUB_SHA} has not been built yet: building it"
+            echo "build=true" >> "${GITHUB_OUTPUT}"
+          fi
+
   build:
     name: build (${{ matrix.variant }})
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:
@@ -37,12 +74,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the image tag. Only mini is built for now (installer work).
-          # dx and tuxedo-dx are switched off to save build time; take the "#" away
-          # in all four jobs to build them again. Their last build is 15dc158.
-          - { variant: mini, edition: mini, hardware: all, tags: "mini", title: "Starhaven Mini" }
-          # - { variant: dx, edition: dx, hardware: all, tags: "latest dx", title: "Starhaven DX" }
-          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx", title: "Starhaven TUXEDO DX" }
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
+          # Only mini is built for now. dx and tuxedo-dx are switched off to save build
+          # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
+          - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
+          # - { variant: dx, edition: dx, hardware: all, title: "Starhaven DX" }
+          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, title: "Starhaven TUXEDO DX" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
@@ -81,10 +118,31 @@ jobs:
           fi
           echo "signing key matches starhaven.pub"
 
+      # The version is the build date YY.MM.DD: 26.12.11, then 26.12.11.1, .2 for
+      # further builds that day (counted over all variants, so one commit's variants agree).
+      - name: Version of this build
+        run: |
+          set -euo pipefail
+          date=$(date -u +%y.%m.%d)
+          date_re=${date//./\\.}
+          command -v skopeo jq > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq skopeo jq > /dev/null; }
+          skopeo list-tags "docker://${IMAGE}" | jq -r '.Tags[]' > /tmp/tags.txt
+          # tags of today: <variant>-26.12.11 or <variant>-26.12.11.N
+          grep -E -- "-${date_re}(\.[0-9]+)?$" /tmp/tags.txt > /tmp/today.txt || true
+          if [ -s /tmp/today.txt ]; then
+            last=$(sed -E "s/^.*-${date_re}\.?//; s/^$/0/" /tmp/today.txt | sort -n | tail -n 1)
+            suffix=".$(( last + 1 ))"
+          else
+            suffix=""
+          fi
+          echo "IMAGE_VERSION=${date}${suffix}" >> "${GITHUB_ENV}"
+          echo "version ${date}${suffix}, tag ${{ matrix.variant }}-${date}${suffix}"
+
       - name: Build image
         run: |
           sudo podman build --pull=newer \
             --build-arg EDITION=${{ matrix.edition }} --build-arg HARDWARE=${{ matrix.hardware }} \
+            --build-arg IMAGE_VERSION="${IMAGE_VERSION}" \
             -t localhost/starhaven:latest .
 
       # Split the image into up to 128 content-based layers, so `bootc upgrade`
@@ -108,6 +166,20 @@ jobs:
           sudo podman tag "${id}" localhost/starhaven:latest
           echo "layers after: $(sudo podman inspect localhost/starhaven:latest --format '{{len .RootFS.Layers}}')"
 
+      # The promote workflow and bootc read these: they must have survived the rechunk.
+      - name: Check version and identity of the image
+        run: |
+          set -euo pipefail
+          label() { sudo podman inspect localhost/starhaven:latest --format "{{index .Config.Labels \"$1\"}}"; }
+          test "$(label org.opencontainers.image.version)" = "${IMAGE_VERSION}"
+          test "$(label io.github.markus-peter.starhaven.edition)" = "${{ matrix.edition }}"
+          test "$(label io.github.markus-peter.starhaven.hardware)" = "${{ matrix.hardware }}"
+          sudo podman run --rm localhost/starhaven:latest cat /usr/lib/os-release /usr/share/starhaven/variant | tee /tmp/identity.txt
+          grep -qx "VERSION_ID=\"${IMAGE_VERSION}\"" /tmp/identity.txt
+          grep -qx "ID=starhaven" /tmp/identity.txt
+          grep -qx "ID_LIKE=arch" /tmp/identity.txt
+          grep -qx "${{ matrix.variant }}" /tmp/identity.txt
+
       - name: Push to GHCR
         id: push
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -128,7 +200,14 @@ jobs:
             done
             return 1
           }
-          for tag in ${{ matrix.tags }} "${SHA_TAG}"; do
+          # Only the permanent tags of this build: its date and its commit. The channel
+          # tags move elsewhere: <variant>-dev in the job "dev" once every test has
+          # passed, testing and stable only by the Promote workflow.
+          for tag in "${{ matrix.variant }}-${IMAGE_VERSION}" "${SHA_TAG}"; do
+            case "${tag}" in
+              latest|mini|dx|tuxedo-dx|*-dev|*-testing|*-stable)
+                echo "FAIL: a build must not push the tag ${tag}" >&2; exit 1 ;;
+            esac
             # pushed twice so layer annotations are present (podman issue 27796, as in bootcrew/mono)
             push localhost/starhaven:latest "${IMAGE}:${tag}"
             push --digestfile /tmp/digest localhost/starhaven:latest "${IMAGE}:${tag}"
@@ -174,12 +253,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the image tag. Only mini is built for now (installer work).
-          # dx and tuxedo-dx are switched off to save build time; take the "#" away
-          # in all four jobs to build them again. Their last build is 15dc158.
-          - { variant: mini, edition: mini, hardware: all, tags: "mini", title: "Starhaven Mini" }
-          # - { variant: dx, edition: dx, hardware: all, tags: "latest dx", title: "Starhaven DX" }
-          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx", title: "Starhaven TUXEDO DX" }
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
+          # Only mini is built for now. dx and tuxedo-dx are switched off to save build
+          # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
+          - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
+          # - { variant: dx, edition: dx, hardware: all, title: "Starhaven DX" }
+          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, title: "Starhaven TUXEDO DX" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
@@ -371,12 +450,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the image tag. Only mini is built for now (installer work).
-          # dx and tuxedo-dx are switched off to save build time; take the "#" away
-          # in all four jobs to build them again. Their last build is 15dc158.
-          - { variant: mini, edition: mini, hardware: all, tags: "mini", title: "Starhaven Mini" }
-          # - { variant: dx, edition: dx, hardware: all, tags: "latest dx", title: "Starhaven DX" }
-          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx", title: "Starhaven TUXEDO DX" }
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
+          # Only mini is built for now. dx and tuxedo-dx are switched off to save build
+          # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
+          - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
+          # - { variant: dx, edition: dx, hardware: all, title: "Starhaven DX" }
+          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, title: "Starhaven TUXEDO DX" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
@@ -472,12 +551,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # variant = the image tag. Only mini is built for now (installer work).
-          # dx and tuxedo-dx are switched off to save build time; take the "#" away
-          # in all four jobs to build them again. Their last build is 15dc158.
-          - { variant: mini, edition: mini, hardware: all, tags: "mini", title: "Starhaven Mini" }
-          # - { variant: dx, edition: dx, hardware: all, tags: "latest dx", title: "Starhaven DX" }
-          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, tags: "tuxedo-dx", title: "Starhaven TUXEDO DX" }
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
+          # Only mini is built for now. dx and tuxedo-dx are switched off to save build
+          # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
+          - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
+          # - { variant: dx, edition: dx, hardware: all, title: "Starhaven DX" }
+          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, title: "Starhaven TUXEDO DX" }
     env:
       # The tag of exactly this build: the commit for dx (as before), commit-variant otherwise.
       SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
@@ -504,15 +583,19 @@ jobs:
           echo "${GITHUB_TOKEN}" | sudo podman login -u "${{ github.actor }}" --password-stdin ghcr.io
           echo "${GITHUB_TOKEN}" | sudo skopeo login -u "${{ github.actor }}" --password-stdin ghcr.io
           mkdir -p output
-          bash iso/build-iso.sh "${IMAGE}:${SHA_TAG}" "${IMAGE}:${{ matrix.variant }}" \
-            "${{ matrix.title }}" "$PWD/output/starhaven-${{ matrix.variant }}.iso"
+          # An ISO made by a build installs that build and then follows dev. ISOs
+          # that follow testing or stable come from the Promote workflow.
+          version=$(sudo skopeo inspect --no-tags "docker://${IMAGE}:${SHA_TAG}" | jq -r '.Labels["org.opencontainers.image.version"] // empty')
+          test -n "${version}"
+          bash iso/build-iso.sh "${IMAGE}:${SHA_TAG}" "${IMAGE}:${{ matrix.variant }}-dev" \
+            "${{ matrix.title }} ${version} (dev)" "$PWD/output/starhaven-${{ matrix.variant }}-dev.iso"
           sudo rm -rf iso-work
           ls -lh output
 
       - name: Install from the ISO in a VM and boot the result
         run: |
           set -o pipefail
-          bash iso/test/test-iso.sh "output/starhaven-${{ matrix.variant }}.iso" "${IMAGE}:${{ matrix.variant }}" shots | tee /tmp/iso-test.txt
+          bash iso/test/test-iso.sh "output/starhaven-${{ matrix.variant }}-dev.iso" "${IMAGE}:${{ matrix.variant }}-dev" shots | tee /tmp/iso-test.txt
           grep -q '^ISO-TEST: ok$' /tmp/iso-test.txt
 
       - name: Screenshots (base64, for reading the screens from the log)
@@ -530,8 +613,8 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          # Not zipped: the download is the file starhaven-<variant>.iso itself.
-          path: output/starhaven-${{ matrix.variant }}.iso
+          # Not zipped: the download is the file starhaven-<variant>-dev.iso itself.
+          path: output/starhaven-${{ matrix.variant }}-dev.iso
           archive: false
           retention-days: 7
 
@@ -540,7 +623,46 @@ jobs:
         if: steps.iso_upload.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: starhaven-${{ matrix.variant }}-iso
-          path: output/starhaven-${{ matrix.variant }}.iso
+          name: starhaven-${{ matrix.variant }}-dev-iso
+          path: output/starhaven-${{ matrix.variant }}-dev.iso
           retention-days: 7
           compression-level: 0
+
+  # The channel "dev": the newest build that passed everything above. Only now does
+  # <variant>-dev move to this build (tools/promote.sh: a new name for the same
+  # digest, the signature stays valid). testing and stable: the Promote workflow.
+  dev:
+    name: dev (${{ matrix.variant }})
+    needs: [boot-test, disk-image, iso]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # variant = the first part of the image tags (mini-dev, mini-26.12.11 ...).
+          # Only mini is built for now. dx and tuxedo-dx are switched off to save build
+          # time; take the "#" away in all five jobs to build them again (last build: 15dc158).
+          - { variant: mini, edition: mini, hardware: all, title: "Starhaven Mini" }
+          # - { variant: dx, edition: dx, hardware: all, title: "Starhaven DX" }
+          # - { variant: tuxedo-dx, edition: dx, hardware: tuxedo, title: "Starhaven TUXEDO DX" }
+    env:
+      SHA_TAG: ${{ matrix.variant == 'dx' && github.sha || format('{0}-{1}', github.sha, matrix.variant) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1 (cosign v2.6.1)
+
+      - name: Move ${{ matrix.variant }}-dev to this build
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "${GITHUB_TOKEN}" | skopeo login -u "${{ github.actor }}" --password-stdin ghcr.io
+          bash tools/promote.sh "${{ matrix.variant }}" "${SHA_TAG}" dev | tee -a "${GITHUB_STEP_SUMMARY}"

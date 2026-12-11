@@ -38,7 +38,10 @@ Two Claude sessions work on this repo:
 
 ## Variants
 
-`latest` / `dx` is the image for any hardware (this VM). `tuxedo-dx` adds TUXEDO's
+Variants: `mini`, `dx`, `tuxedo-dx`. Each has the channels dev, testing and stable
+(tags `mini-dev`, `mini-testing`, `mini-stable`; `starhaven-channel` on the machine).
+Builds only move dev; testing and stable are moved by hand with the Promote workflow.
+Never move a channel tag from the VM. `tuxedo-dx` adds TUXEDO's
 drivers and Control Center (`build_files/hardware/tuxedo.sh`, step `66-hardware.sh`,
 build argument `HARDWARE`). In a VM the TUXEDO part can only be checked for presence:
 the drivers load on TUXEDO hardware only.

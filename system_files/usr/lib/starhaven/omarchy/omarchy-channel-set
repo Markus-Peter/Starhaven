@@ -1,8 +1,16 @@
 #!/bin/bash
-# omarchy:summary=Release channels (Starhaven: not used; the system follows its image)
-# omarchy:args=<channel>
-# omarchy:hidden=true
-# Starhaven replacement (/usr/lib/starhaven/omarchy).
-echo "Starhaven follows its system image; Omarchy's release channels do not apply."
-echo "The image is ghcr.io/markus-peter/starhaven (see: sudo bootc status)."
+# omarchy:summary=Follow another Starhaven release channel (stable, testing, dev)
+# omarchy:args=<stable|testing|dev>
+# omarchy:requires-sudo=true
+# Starhaven replacement (/usr/lib/starhaven/omarchy). Omarchy's channels choose a
+# package repository; Starhaven's choose which system image the machine follows.
+case ${1:-} in
+  stable|testing|dev) starhaven-channel "$1" ;;
+  rc) starhaven-channel testing ;;      # Omarchy's names for the same idea
+  edge) starhaven-channel dev ;;
+  "") exec starhaven-channel menu ;;
+  *) echo "Usage: omarchy-channel-set [stable|testing|dev]"; exit 2 ;;
+esac
+status=$?
 read -rsn1 -p "Press any key to close."
+exit "${status}"

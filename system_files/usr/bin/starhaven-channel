@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# starhaven-channel: which release channel this machine follows.
+#
+#   dev      every build that passed the automatic tests
+#   testing  a build picked for testing on real hardware
+#   stable   a testing build that ran about a week without problems
+#
+#   starhaven-channel              show the channel
+#   starhaven-channel <channel>    follow another channel (takes effect at the next reboot)
+#   starhaven-channel current      print only the channel name
+#   starhaven-channel menu         choose from a list
+#
+# A channel is an image tag: ghcr.io/markus-peter/starhaven:<variant>-<channel>,
+# e.g. mini-stable. Switching is `bootc switch`: the new image is downloaded
+# and starts at the next reboot; the running one stays as the second boot entry.
+set -euo pipefail
+
+REPO=ghcr.io/markus-peter/starhaven
+CHANNELS="dev testing stable"
+STATUS=${STARHAVEN_CHANNEL_STATUS:-/run/starhaven/bootc-status.json}
+variant=$(cat "${STARHAVEN_CHANNEL_VARIANT_FILE:-/usr/share/starhaven/variant}")
+
+ref_of() { jq -r ".status.$1.image.image.image // empty" "${STATUS}" 2>/dev/null || true; }
+
+# The channel a reference belongs to, or nothing (an old tag, a pinned build).
+channel_of() {
+    local tag=${1##*:} channel
+    for channel in ${CHANNELS}; do
+        if [[ ${tag} == "${variant}-${channel}" ]]; then
+            echo "${channel}"
+            return
+        fi
+    done
+}
+
+version() { ( . /usr/lib/os-release && echo "${VERSION:-unknown}" ); }
+
+cmd_status() {
+    local booted staged channel next
+    booted=$(ref_of booted)
+    staged=$(ref_of staged)
+    channel=$(channel_of "${booted}")
+    echo "Edition:  ${variant}"
+    echo "Version:  $(version)"
+    if [[ -n ${channel} ]]; then
+        echo "Channel:  ${channel}"
+    elif [[ -n ${booted} ]]; then
+        echo "Channel:  none"
+        echo "          This system follows ${booted},"
+        echo "          which is not one of the channels (${CHANNELS// /, })."
+    else
+        echo "Channel:  unknown (no image information; this is not an installed system)"
+    fi
+    if [[ -n ${staged} && ${staged} != "${booted}" ]]; then
+        next=$(channel_of "${staged}")
+        echo "After the next reboot: ${next:-${staged}}"
+    fi
+}
+
+cmd_switch() {
+    local channel=$1 target=${REPO}:${variant}-$1
+    if [[ $(channel_of "$(ref_of booted)") == "${channel}" && -z $(ref_of staged) ]]; then
+        echo "This system already follows ${channel}."
+        return 0
+    fi
+    if ! timeout 60 skopeo inspect --no-tags "docker://${target}" > /dev/null 2>&1; then
+        echo "There is no ${channel} build of the ${variant} edition yet (or the registry cannot be reached)." >&2
+        return 1
+    fi
+    echo "Switching to ${channel} (${target})."
+    echo "The image is downloaded now and starts at the next reboot. It can be an older"
+    echo "build than the one running: a channel holds what was released to it."
+    # Only images signed with Starhaven's key are accepted (/etc/containers/policy.json).
+    sudo bootc switch --enforce-container-sigpolicy "${target}"
+    sudo systemctl restart starhaven-image-status.service 2> /dev/null || true
+    echo
+    echo "Done. After the next reboot this system follows ${channel}."
+    echo "The system you are running stays as the second entry in the boot menu"
+    echo "(or: sudo bootc rollback, before the reboot, to undo)."
+}
+
+cmd_menu() {
+    local current choice
+    cmd_status
+    echo
+    current=$(channel_of "$(ref_of booted)")
+    choice=$(gum choose --header "  Follow which channel? (now: ${current:-none})" \
+        "stable   released builds" \
+        "testing  builds being tested before a release" \
+        "dev      every build that passed the automatic tests" \
+        "Close") || return 0
+    case ${choice} in
+        Close) return 0 ;;
+        *) cmd_switch "${choice%% *}" || true ;;
+    esac
+    echo
+    read -rsn1 -p "Press any key to close."
+}
+
+case ${1:-status} in
+    status) cmd_status ;;
+    current) channel_of "$(ref_of booted)" ;;
+    dev|testing|stable) cmd_switch "$1" ;;
+    menu) cmd_menu ;;
+    -h|--help|help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "usage: starhaven-channel [status|current|menu|dev|testing|stable]" >&2; exit 2 ;;
+esac

@@ -41,11 +41,13 @@ FROM stable-base AS system
 ARG EDITION=dx
 # Hardware spin: all (any machine) or tuxedo (build_files/hardware/<name>.sh).
 ARG HARDWARE=all
+# Date version, e.g. 2026.12.11 (CI sets it; empty = today's date).
+ARG IMAGE_VERSION=""
 COPY --from=bootc-builder /output /
 RUN --mount=type=tmpfs,dst=/tmp --mount=type=tmpfs,dst=/root \
     --mount=type=tmpfs,dst=/etc/pacman.d/gnupg \
     --mount=type=bind,from=ctx,source=/,target=/ctx \
-    EDITION=${EDITION} HARDWARE=${HARDWARE} /ctx/build_files/build.sh
+    EDITION=${EDITION} HARDWARE=${HARDWARE} IMAGE_VERSION=${IMAGE_VERSION} /ctx/build_files/build.sh
 
 # Final filesystem layout in its own RUN: it replaces /root with a symlink,
 # so /root must not be a tmpfs mount here.
@@ -59,7 +61,10 @@ COPY system_files/etc/hostname /etc/hostname
 LABEL containers.bootc=1 \
       ostree.bootable=1 \
       org.opencontainers.image.title="starhaven" \
-      org.opencontainers.image.description="Starhaven prototype: immutable Arch Linux (bootc) with the Omarchy desktop." \
-      org.opencontainers.image.source="https://github.com/Markus-Peter/Starhaven"
+      org.opencontainers.image.description="Starhaven: immutable Arch Linux (bootc) with the Omarchy desktop." \
+      org.opencontainers.image.source="https://github.com/Markus-Peter/Starhaven" \
+      org.opencontainers.image.version="${IMAGE_VERSION}" \
+      io.github.markus-peter.starhaven.edition="${EDITION}" \
+      io.github.markus-peter.starhaven.hardware="${HARDWARE}"
 
 RUN bootc container lint --no-truncate

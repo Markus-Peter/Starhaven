@@ -5,6 +5,7 @@ set -xeuo pipefail
 
 install -d /usr/share/starhaven
 printf '%s\n' "${HARDWARE}" > /usr/share/starhaven/hardware
+printf '%s\n' "${VARIANT}" > /usr/share/starhaven/variant
 
 if [[ ${HARDWARE} == all ]]; then
     echo "no hardware spin"

@@ -5,7 +5,7 @@
     "iconFont": null
   },
   "update.channel": {
-    "when": "false"
+    "when": null
   },
   "appearance.branding": {
     "icon": "",
@@ -38,5 +38,13 @@
     "description": "How much RAM the integrated AMD GPU may use for local models",
     "when": "[[ -x /usr/bin/starhaven-gpu-memory ]] && starhaven-gpu-memory detect",
     "action": "omarchy-launch-floating-terminal-with-presentation 'starhaven-gpu-memory menu'"
+  },
+  "update.channel.rc": {
+    "label": "Testing",
+    "checked": "[[ \"$(omarchy-channel-current)\" == \"testing\" ]]",
+    "action": "omarchy-launch-floating-terminal-with-presentation 'omarchy-channel-set testing'"
+  },
+  "update.channel.edge": {
+    "when": "false"
   }
 }

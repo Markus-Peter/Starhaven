@@ -10,6 +10,7 @@ set -uo pipefail
 bold() { printf '\e[1m%s\e[0m\n' "$*"; }
 
 bold "System image"
+echo "Channel: $(starhaven-channel current 2>/dev/null | grep . || echo none)   Version: $(. /usr/lib/os-release && echo "${VERSION:-unknown}")"
 sudo bootc upgrade
 image_status=$?
 sudo systemctl restart starhaven-image-status.service 2>/dev/null || true
