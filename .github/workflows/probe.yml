@@ -4,78 +4,96 @@ on:
   push:
     branches: [probe]
 jobs:
-  promote-dry-run:
+  upgrade-to-new-identity:
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 75
+    env:
+      IMAGE: ghcr.io/markus-peter/starhaven
     steps:
       - uses: actions/checkout@v4
         with:
           ref: release-channels
-      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
-      - name: "tools/promote.sh, dry runs only (no login, so it could not write if it tried)"
-        run: |
-          set +e
-          command -v skopeo jq
-          t() { echo; echo "### $*"; "$@"; echo "exit: $?"; }
-          export ALLOW_UNLABELLED=1
-          t bash tools/promote.sh mini mini testing --dry-run
-          t bash tools/promote.sh mini mini stable --dry-run
-          t bash tools/promote.sh mini 340f51c5710594f5ff7958012292f0b43d46e882 testing --dry-run
-          t bash tools/promote.sh mini dev testing --dry-run
-          t bash tools/promote.sh mini a9b0b34-not-a-tag dev --dry-run
-          t bash tools/promote.sh dx latest stable --dry-run
-          unset ALLOW_UNLABELLED
-          t bash tools/promote.sh mini mini testing --dry-run
-          echo; echo "### the version step of build.yml"
-          IMAGE=ghcr.io/markus-peter/starhaven
-          for date in $(date -u +%Y%m%d) 20261210; do
-            skopeo list-tags "docker://${IMAGE}" | jq -r '.Tags[]' > /tmp/tags.txt
-            printf 'mini-20261210\nmini-20261210.1\ntuxedo-dx-20261210.4\n' >> /tmp/tags.txt
-            grep -E -- "-${date}(\.[0-9]+)?$" /tmp/tags.txt > /tmp/today.txt || true
-            if [ -s /tmp/today.txt ]; then
-              last=$(sed -E "s/^.*-${date}\.?//; s/^$/0/" /tmp/today.txt | sort -n | tail -n 1)
-              suffix=".$(( last + 1 ))"
-            else
-              suffix=""
-            fi
-            echo "date ${date}: version ${date:0:4}.${date:4:2}.${date:6:2}${suffix}, tag mini-${date}${suffix}"
-          done
-          grep -c "^$(git rev-parse HEAD)" /tmp/tags.txt; grep -c "^a9b0b34" /tmp/tags.txt
-  image-side:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
+      - name: Free up disk space
+        uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
         with:
-          ref: release-channels
-      - name: os-release, channel command and menu inside the published image
+          skip-if-available: "50"
+      - name: Tools
         run: |
-          set +e
-          cat > /tmp/in.sh <<'EOS'
-          set -uo pipefail
-          export VARIANT=mini IMAGE_VERSION=2026.12.11 EDITION=mini HARDWARE=all
-          source /ctx/build_files/versions.env
-          echo "=== os-release block of 60-branding.sh"
-          sed -n '/^# --- os-release/,/^)$/p' /ctx/build_files/steps/60-branding.sh > /tmp/osrel.sh
-          ( set -xeuo pipefail; source /tmp/osrel.sh ); echo "OSREL exit: $?"
-          cat /usr/lib/os-release
-          echo "=== commands"
-          cp /ctx/system_files/usr/bin/starhaven-channel /usr/bin/
-          for f in omarchy-channel-set omarchy-channel-current omarchy-update; do cp /ctx/system_files/usr/lib/starhaven/omarchy/$f /usr/bin/$f; done
-          echo mini > /usr/share/starhaven/variant
-          mkdir -p /run/starhaven
-          printf '{"status":{"booted":{"image":{"image":{"image":"ghcr.io/markus-peter/starhaven:mini-dev"}}},"staged":null}}' > /run/starhaven/bootc-status.json
-          starhaven-channel; echo "current=[$(omarchy-channel-current)]"
-          printf '{"status":{"booted":{"image":{"image":{"image":"ghcr.io/markus-peter/starhaven:mini"}}},"staged":null}}' > /run/starhaven/bootc-status.json
-          starhaven-channel; echo "current=[$(omarchy-channel-current)]"
-          rm /run/starhaven/bootc-status.json; starhaven-channel; echo "current=[$(omarchy-channel-current)] exit $?"
-          echo "--- switch to a channel that does not exist yet"; starhaven-channel stable; echo "exit: $?"
-          echo "=== menu"
-          menu=$(find /usr/share/omarchy -name omarchy-menu.jsonc -path '*default/omarchy/*' | sed -n 1p)
-          python3 /ctx/build_files/menu-patch.py "${menu}" /ctx/build_files/menu-patch.json; echo "MENU exit: $?"
-          grep -n '"update.channel' "${menu}" | cut -c1-300
-          echo "=== lint"
-          rm -rf /var/* /run/starhaven 2>/dev/null
-          bootc container lint --no-truncate 2>&1 | tail -6; echo "LINT exit: $?"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo > /dev/null
+      - name: A local registry with today's image plus the new os-release (as the next build will have it)
+        run: |
+          set -euo pipefail
+          docker run -d -p 5000:5000 --name registry registry:2 > /dev/null
+          sed -n '/^# --- os-release/,/^)$/p' build_files/steps/60-branding.sh > osrel.sh
+          cat > Containerfile.idtest <<'EOS'
+          FROM ghcr.io/markus-peter/starhaven:mini
+          COPY osrel.sh /tmp/osrel.sh
+          COPY build_files/versions.env /tmp/versions.env
+          RUN set -euo pipefail; source /tmp/versions.env; export VARIANT=mini IMAGE_VERSION=2026.12.12; \
+              set -x; source /tmp/osrel.sh; rm /tmp/osrel.sh /tmp/versions.env; cat /usr/lib/os-release
           EOS
-          sudo podman run --rm -v "$PWD:/ctx:ro" -v /tmp/in.sh:/in.sh:ro --tmpfs /tmp ghcr.io/markus-peter/starhaven:mini bash /in.sh
+          sed -i 's/^          //' Containerfile.idtest
+          sudo podman build -q -f Containerfile.idtest -t localhost:5000/starhaven:idtest . 
+          sudo podman run --rm localhost:5000/starhaven:idtest cat /usr/lib/os-release
+          sudo podman push -q --tls-verify=false localhost:5000/starhaven:idtest
+      - name: Build the ISO (today's mini image)
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          bash iso/build-iso.sh "${IMAGE}:mini" "${IMAGE}:mini" "Starhaven Mini" "$PWD/output/starhaven-mini.iso" > /tmp/build-iso.log 2>&1 || { tail -30 /tmp/build-iso.log; exit 1; }
+          sudo rm -rf iso-work
+      - name: Install, upgrade to the new identity, reboot, look at the boot menu
+        run: |
+          set +e
+          here=iso/test; work=$(mktemp -d); mkdir -p shots
+          qemu-img create -q -f qcow2 "${work}/disk.qcow2" 24G
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "${work}/vars.fd"
+          start() { name=$1; shift
+            sudo qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -m 6144 -smp 4 \
+              -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file="${work}/vars.fd" \
+              -drive file="${work}/disk.qcow2",format=qcow2,if=virtio,discard=unmap,detect-zeroes=unmap \
+              -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+              -device virtio-serial -chardev socket,path="${work}/qga.sock",server=on,wait=off,id=qga0 -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0 \
+              -qmp unix:"${work}/qmp.sock",server=on,wait=off \
+              -device virtio-vga -display none -serial "file:${work}/serial-${name}.log" -pidfile "${work}/qemu.pid" -daemonize "$@"
+            sleep 1; sudo chmod 666 "${work}/qga.sock" "${work}/qmp.sock"; }
+          running() { sudo kill -0 "$(sudo cat "${work}/qemu.pid" 2>/dev/null)" 2>/dev/null; }
+          guest() { python3 "${here}/qga.py" "${work}/qga.sock" "$@"; }
+          shot() { python3 "${here}/qmp.py" "${work}/qmp.sock" shot "${work}/$1.png" > /dev/null 2>&1; sudo cat "${work}/$1.png" > "shots/$1.png" 2>/dev/null; }
+          up() { sleep 60; for t in 1 2 3 4; do guest 45 'echo agent up' && return 0; sleep 45; done; return 1; }
+
+          start install -cdrom output/starhaven-mini.iso -smbios type=11,value=io.systemd.credential:starhaven.install.auto=/dev/vda
+          for i in $(seq 1 120); do running || break; sleep 10; done
+          sudo grep -a 'STARHAVEN-INSTALL: ' "${work}/serial-install.log" | tr -d '\r' | tail -1
+
+          echo "=== first boot: today's image"
+          start first; up || echo "NOT UP"
+          guest 60 'bootctl list --no-pager 2>&1 | grep -E "title:|version:|sort-key:" | cut -c1-150; bootctl status 2>&1 | grep -i timeout'
+          echo "=== bootc switch to the image with the new os-release"
+          guest 60 'mkdir -p /etc/containers/registries.conf.d; printf "[[registry]]\nlocation = \"10.0.2.2:5000\"\ninsecure = true\n" > /etc/containers/registries.conf.d/50-probe.conf'
+          guest 1500 'bootc switch 10.0.2.2:5000/starhaven:idtest 2>&1 | tail -4; echo "exit: ${PIPESTATUS[0]}"'
+          guest 60 'echo "--- entries before the reboot:"; bootctl list --no-pager 2>&1 | grep -E "title:|version:|sort-key:|id:" | cut -c1-150; ls -la /boot/loader/entries* 2>&1 | sed -n 1,12p'
+          guest 30 'systemctl reboot' > /dev/null 2>&1
+          # The menu shows for 5 seconds: screenshots every second.
+          for s in $(seq 1 16); do sleep 1; shot "menu-$(printf %02d $s)"; done
+          up || echo "NOT UP"
+          echo "=== after the reboot"
+          guest 90 '. /etc/os-release; echo "booted: ${PRETTY_NAME} / ID=${ID} ID_LIKE=${ID_LIKE} VERSION_ID=${VERSION_ID}"; bootc status 2>&1 | grep -E "^  (booted|rollback|staged):" -A4 | grep -E "booted|rollback|staged|image: [a-z0-9]" | cut -c1-120; echo "--- entries:"; bootctl list --no-pager 2>&1 | grep -E "title:|version:|sort-key:|id:" | cut -c1-150; echo "--- failed units:"; systemctl --failed --no-legend; echo "--- errors this boot:"; journalctl -b -p err --no-pager -o cat 2>&1 | sed -n 1,15p | cut -c1-160'
+          echo "=== rollback to the old image (the second entry) and back"
+          guest 120 'bootc rollback 2>&1 | tail -2; echo "exit: $?"'
+          guest 30 'systemctl reboot' > /dev/null 2>&1
+          for s in 3 5; do sleep 2; shot "rollback-menu-$s"; done
+          up || echo "NOT UP"
+          guest 60 '. /etc/os-release; echo "booted after rollback: ${PRETTY_NAME} / ID=${ID}"; bootctl list --no-pager 2>&1 | grep -E "title:|version:" | cut -c1-150; systemctl --failed --no-legend'
+          guest 30 'systemctl poweroff' > /dev/null 2>&1; sleep 8
+          sudo kill "$(sudo cat "${work}/qemu.pid" 2>/dev/null)" 2>/dev/null; true
+      - name: Screenshots (base64)
+        if: always()
+        run: |
+          for f in shots/*.png; do
+            [ -s "$f" ] || continue
+            echo "SHOT-BEGIN $(basename "$f") $(stat -c %s "$f")"
+            base64 -w 200 "$f"
+            echo "SHOT-END"
+          done
