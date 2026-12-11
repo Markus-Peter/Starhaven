@@ -20,7 +20,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo > /dev/null
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools mtools dosfstools skopeo python3-pil > /dev/null
       - name: A local registry with today's image plus the new os-release (as the next build will have it)
         run: |
           set -euo pipefail
@@ -30,13 +30,16 @@ jobs:
           FROM ghcr.io/markus-peter/starhaven:mini
           COPY osrel.sh /tmp/osrel.sh
           COPY build_files/versions.env /tmp/versions.env
-          RUN set -euo pipefail; source /tmp/versions.env; export VARIANT=mini IMAGE_VERSION=2026.12.12; \
+          ARG V
+          RUN set -euo pipefail; source /tmp/versions.env; export VARIANT=mini IMAGE_VERSION=${V}; \
               set -x; source /tmp/osrel.sh; rm /tmp/osrel.sh /tmp/versions.env; cat /usr/lib/os-release
           EOS
           sed -i 's/^          //' Containerfile.idtest
-          sudo podman build -q -f Containerfile.idtest -t localhost:5000/starhaven:idtest . 
-          sudo podman run --rm localhost:5000/starhaven:idtest cat /usr/lib/os-release
+          sudo podman build -q -f Containerfile.idtest --build-arg V=26.12.12 -t localhost:5000/starhaven:idtest . 
+          sudo podman build -q -f Containerfile.idtest --build-arg V=26.12.13 -t localhost:5000/starhaven:idtest2 . 
+          sudo podman run --rm localhost:5000/starhaven:idtest2 cat /usr/lib/os-release
           sudo podman push -q --tls-verify=false localhost:5000/starhaven:idtest
+          sudo podman push -q --tls-verify=false localhost:5000/starhaven:idtest2
       - name: Build the ISO (today's mini image)
         run: |
           set -euo pipefail
@@ -61,7 +64,25 @@ jobs:
           running() { sudo kill -0 "$(sudo cat "${work}/qemu.pid" 2>/dev/null)" 2>/dev/null; }
           guest() { python3 "${here}/qga.py" "${work}/qga.sock" "$@"; }
           shot() { python3 "${here}/qmp.py" "${work}/qmp.sock" shot "${work}/$1.png" > /dev/null 2>&1; sudo cat "${work}/$1.png" > "shots/$1.png" 2>/dev/null; }
-          up() { sleep 60; for t in 1 2 3 4; do guest 45 'echo agent up' && return 0; sleep 45; done; return 1; }
+          up() { sleep 40; for t in 1 2 3 4; do guest 45 'echo agent up' && return 0; sleep 45; done; return 1; }
+          # Reboot and keep the frames that show the boot menu (white selection bar on black).
+          catch_menu() { # catch_menu <name>
+            guest 30 'systemctl reboot' > /dev/null 2>&1
+            n=0
+            for t in $(seq 1 150); do
+              python3 "${here}/qmp.py" "${work}/qmp.sock" shot "${work}/f.png" > /dev/null 2>&1
+              if sudo python3 -c "
+          import sys; from PIL import Image
+          im=Image.open('${work}/f.png').convert('L'); px=im.get_flattened_data() if hasattr(im,'get_flattened_data') else im.getdata()
+          bright=sum(1 for p in px if p>200); sys.exit(0 if bright>3000 else 1)"; then
+                n=$((n+1)); sudo cat "${work}/f.png" > "shots/$1-$n.png"
+                [ $n -ge 2 ] && break
+                sleep 2
+              fi
+              sleep 0.5
+            done
+            echo "menu frames for $1: $n"
+          }
 
           start install -cdrom output/starhaven-mini.iso -smbios type=11,value=io.systemd.credential:starhaven.install.auto=/dev/vda
           for i in $(seq 1 120); do running || break; sleep 10; done
@@ -74,18 +95,15 @@ jobs:
           guest 60 'mkdir -p /etc/containers/registries.conf.d; printf "[[registry]]\nlocation = \"10.0.2.2:5000\"\ninsecure = true\n" > /etc/containers/registries.conf.d/50-probe.conf'
           guest 1500 'bootc switch 10.0.2.2:5000/starhaven:idtest 2>&1 | tail -4; echo "exit: ${PIPESTATUS[0]}"'
           guest 60 'echo "--- entries before the reboot:"; bootctl list --no-pager 2>&1 | grep -E "title:|version:|sort-key:|id:" | cut -c1-150; ls -la /boot/loader/entries* 2>&1 | sed -n 1,12p'
-          guest 30 'systemctl reboot' > /dev/null 2>&1
-          # The menu shows for 5 seconds: screenshots every second.
-          for s in $(seq 1 16); do sleep 1; shot "menu-$(printf %02d $s)"; done
+          catch_menu menu-first-upgrade
           up || echo "NOT UP"
           echo "=== after the reboot"
           guest 90 '. /etc/os-release; echo "booted: ${PRETTY_NAME} / ID=${ID} ID_LIKE=${ID_LIKE} VERSION_ID=${VERSION_ID}"; bootc status 2>&1 | grep -E "^  (booted|rollback|staged):" -A4 | grep -E "booted|rollback|staged|image: [a-z0-9]" | cut -c1-120; echo "--- entries:"; bootctl list --no-pager 2>&1 | grep -E "title:|version:|sort-key:|id:" | cut -c1-150; echo "--- failed units:"; systemctl --failed --no-legend; echo "--- errors this boot:"; journalctl -b -p err --no-pager -o cat 2>&1 | sed -n 1,15p | cut -c1-160'
-          echo "=== rollback to the old image (the second entry) and back"
-          guest 120 'bootc rollback 2>&1 | tail -2; echo "exit: $?"'
-          guest 30 'systemctl reboot' > /dev/null 2>&1
-          for s in 3 5; do sleep 2; shot "rollback-menu-$s"; done
+          echo "=== second upgrade: both entries new style"
+          guest 1500 'bootc switch 10.0.2.2:5000/starhaven:idtest2 2>&1 | tail -3; echo "exit: ${PIPESTATUS[0]}"'
+          catch_menu menu-second-upgrade
           up || echo "NOT UP"
-          guest 60 '. /etc/os-release; echo "booted after rollback: ${PRETTY_NAME} / ID=${ID}"; bootctl list --no-pager 2>&1 | grep -E "title:|version:" | cut -c1-150; systemctl --failed --no-legend'
+          guest 60 '. /etc/os-release; echo "booted: ${PRETTY_NAME}"; bootctl list --no-pager 2>&1 | grep -E "title:|version:|sort-key:" | cut -c1-150; systemctl --failed --no-legend'
           guest 30 'systemctl poweroff' > /dev/null 2>&1; sleep 8
           sudo kill "$(sudo cat "${work}/qemu.pid" 2>/dev/null)" 2>/dev/null; true
       - name: Screenshots (base64)
